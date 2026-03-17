@@ -11,9 +11,19 @@ RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+EXTENDS: 'extends';
+BOOLEAN: 'boolean';
+VOID: 'void';
+IF: 'if';
+ELSE: 'else';
+WHILE: 'while';
+NEW: 'new';
+THIS: 'this';
+TRUE: 'true';
+FALSE: 'false';
 
 INTEGER : '0' | [1-9][0-9]* ;
-ID : [a-zA-Z]+ ;
+ID : [a-zA-Z_$][a-zA-Z0-9_$]* ;
 
 WS : [ \t\n\r\f]+ -> skip ;
 
@@ -21,11 +31,11 @@ SINGLE_COMMENT: '//' ~[\r\n]*-> skip;
 BLOCK_COMMENT : '/*' .*? '*/' -> skip;
 
 program
-    : importDecl? packageDecl classNode=classDecl EOF
+    : packageDecl importDecl* classNode=classDecl EOF
     ;
 
 importDecl:
-    IMPORT ID ';'
+    IMPORT path+=ID '.' path+=ID ('.' path+=ID)* ';'
 ;
 
 //package is mandatory
@@ -34,9 +44,10 @@ packageDecl
     ;
 
 classDecl
-    : CLASS name=ID
+    : CLASS name=ID (EXTENDS superName=ID)?
         '{'
-        methodDecl
+        varDecl*
+        methodDecl*
         '}'
     ;
 
@@ -49,24 +60,47 @@ param
 ;
 
 type
-    : name = INT;
+    : name = INT '[' ']'
+    | name = INT
+    | name = BOOLEAN
+    | name = VOID
+    | name = ID '[' ']'
+    | name = ID
+    ;
 
 methodDecl locals[boolean isStatic=false]
-    : visibility=PUBLIC (STATIC {$isStatic=true;})?
+    : (visibility=PUBLIC)? (STATIC {$isStatic=true;})?
         returnType = type name=ID
-        '(' params = param  ')'
+        '(' (params += param (',' params += param)*)? ')'
         '{' varDecl* stmt* '}'
     ;
 
 stmt
     : var = ID '=' expr ';' #AssignStmt //
-    | RETURN expr ';' #ReturnStmt
+    | var = ID '[' index=expr ']' '=' value=expr ';' #ArrayAssignStmt //
+    | RETURN expr? ';' #ReturnStmt //
+    | IF '(' expr ')' stmt ELSE stmt #IfElseStmt //
+    | WHILE '(' expr ')' stmt #WhileStmt //
+    | '{' stmt* '}' #BlockStmt //
+    | expr ';' #ExprStmt //
     ;
 
 expr
-    : expr op= '*' expr #BinaryExpr //
-    | expr op= '+' expr #BinaryExpr //
+    : '(' expr ')' #ParenthesisExpr //
+    | expr '[' expr ']' #ArrayAccessExpr //
+    | expr '.' 'length' #LengthExpr //
+    | expr '.' name=ID '(' (args += expr (',' args += expr)*)? ')' #CallExpr //
+    | NEW INT '[' expr ']' #NewIntArrayExpr //
+    | NEW name = ID '(' ')' #NewObjectExpr //
+    | '!' expr #NotExpr //
+    | expr op= ('*' | '/') expr #BinaryExpr //
+    | expr op= ('+' | '-') expr #BinaryExpr //
+    | expr op= '<' expr #BinaryExpr //
+    | expr op= '&&' expr #BinaryExpr //
     | value=INTEGER #IntegerLiteral //
+    | value=TRUE #BooleanLiteral //
+    | value=FALSE #BooleanLiteral //
+    | THIS #ThisExpr //
     | name=ID #VarRefExpr //
     ;
 
