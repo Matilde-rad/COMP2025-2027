@@ -60,12 +60,12 @@ param
 ;
 
 type
-    : name = INT '[' ']'
-    | name = INT
-    | name = BOOLEAN
-    | name = VOID
-    | name = ID '[' ']'
-    | name = ID
+    : name = INT isArray='[' ']'
+    | name = INT 
+    | name = BOOLEAN 
+    | name = VOID 
+    | name = ID isArray='[' ']'
+    | name = ID 
     ;
 
 methodDecl locals[boolean isStatic=false]
@@ -89,7 +89,7 @@ expr
     : '(' expr ')' #ParenthesisExpr //
     | expr '[' expr ']' #ArrayAccessExpr //
     | expr '.' 'length' #LengthExpr //
-    | expr '.' name=ID '(' (args += expr (',' args += expr)*)? ')' #CallExpr //
+    | caller=expr '.' name=ID '(' (args += expr (',' args += expr)*)? ')' #CallExpr //
     | NEW INT '[' expr ']' #NewIntArrayExpr //
     | NEW name = ID '(' ')' #NewObjectExpr //
     | '!' expr #NotExpr //
