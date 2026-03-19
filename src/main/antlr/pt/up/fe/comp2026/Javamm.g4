@@ -68,16 +68,17 @@ type
     | name = ID 
     ;
 
+// quando algo é opcional, não se pode usar isto - deixar só param
 methodDecl locals[boolean isStatic=false]
     : (visibility=PUBLIC)? (STATIC {$isStatic=true;})?
         returnType = type name=ID
-        '(' (params += param (',' params += param)*)? ')'
+        '(' (param (',' param)*)? ')'
         '{' varDecl* stmt* '}'
     ;
 
+// retirar o arrayassignstatement e trocar var=id por expr
 stmt
-    : var = ID '=' expr ';' #AssignStmt //
-    | var = ID '[' index=expr ']' '=' value=expr ';' #ArrayAssignStmt //
+    : expr '=' expr ';' #AssignStmt //
     | RETURN expr? ';' #ReturnStmt //
     | IF '(' expr ')' stmt ELSE stmt #IfElseStmt //
     | WHILE '(' expr ')' stmt #WhileStmt //

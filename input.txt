@@ -1,0 +1,67 @@
+package pt.up.fe.comp.test;
+
+import my.pkg.Foo;
+import another.pkg.Bar;
+
+class Calculator extends BaseCalc {
+    int x;
+    boolean flag;
+    int[] values;
+    Foo helper;
+    Bar[] bars;
+
+    public static int calc(int a, int b) {
+        int c;
+        int d;
+        int[] arr;
+        Foo obj;
+
+        c = 3;
+        d = (a + b) * c / 2;
+        arr = new int[d];
+        arr[1] = d - 1;
+        obj = new Foo();
+
+        obj.compute(a, b);
+        c = arr[1];
+        c = obj.compute(c, arr.length);
+
+        if (!(a < b) && flag) {
+            c = c + 1;
+        } else {
+            c = c - 1;
+        }
+
+        while (c < 10) {
+            c = c + 1;
+        }
+
+        return c;
+    }
+
+    public int useThis(int n) {
+        int r;
+        r = this.calc(n, 2);
+        return r;
+    }
+
+    public void reset() {
+        int i;
+        i = 0;
+        values[i] = 0;
+
+        if (flag) {
+            x = 1;
+        } else {
+            x = 2;
+        }
+
+        return;
+    }
+
+    int accessArray(int[] a, int i) {
+        int v;
+        v = a[i + 1];
+        return v;
+    }
+}
