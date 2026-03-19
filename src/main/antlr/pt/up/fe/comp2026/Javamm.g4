@@ -59,16 +59,10 @@ param
     : typeNode = type name=ID
 ;
 
-type
-    : name = INT isArray='[' ']'
-    | name = INT 
-    | name = BOOLEAN 
-    | name = VOID 
-    | name = ID isArray='[' ']'
-    | name = ID 
+type locals[boolean isArray=false]
+    : name = (INT|BOOLEAN|VOID|ID) ('[' ']' {$isArray=true;})?
     ;
 
-// quando algo é opcional, não se pode usar isto - deixar só param
 methodDecl locals[boolean isStatic=false]
     : (visibility=PUBLIC)? (STATIC {$isStatic=true;})?
         returnType = type name=ID
@@ -76,7 +70,6 @@ methodDecl locals[boolean isStatic=false]
         '{' varDecl* stmt* '}'
     ;
 
-// retirar o arrayassignstatement e trocar var=id por expr
 stmt
     : var=expr '=' expr ';' #AssignStmt //
     | RETURN expr? ';' #ReturnStmt //
