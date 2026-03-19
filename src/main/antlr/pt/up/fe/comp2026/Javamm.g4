@@ -78,7 +78,7 @@ methodDecl locals[boolean isStatic=false]
 
 // retirar o arrayassignstatement e trocar var=id por expr
 stmt
-    : expr '=' expr ';' #AssignStmt //
+    : var=expr '=' expr ';' #AssignStmt //
     | RETURN expr? ';' #ReturnStmt //
     | IF '(' expr ')' stmt ELSE stmt #IfElseStmt //
     | WHILE '(' expr ')' stmt #WhileStmt //
