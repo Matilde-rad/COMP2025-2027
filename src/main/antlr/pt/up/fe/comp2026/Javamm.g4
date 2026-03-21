@@ -83,7 +83,7 @@ expr
     : '(' expr ')' #ParenthesisExpr //
     | expr '[' expr ']' #ArrayAccessExpr //
     | expr '.' 'length' #LengthExpr //
-    | caller=expr '.' name=ID '(' (args += expr (',' args += expr)*)? ')' #CallExpr //
+    | caller=expr '.' name=ID '(' (expr (',' expr)*)? ')' #CallExpr //
     | NEW INT '[' expr ']' #NewIntArrayExpr //
     | NEW name = ID '(' ')' #NewObjectExpr //
     | '!' expr #NotExpr //
