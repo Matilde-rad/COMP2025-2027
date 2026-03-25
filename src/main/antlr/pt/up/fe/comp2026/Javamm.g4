@@ -11,12 +11,16 @@ RETURN : 'return' ;
 PACKAGE: 'package';
 IMPORT: 'import';
 PUBLIC: 'public';
+PRIVATE: 'private';
+PROTECTED: 'protected';
 EXTENDS: 'extends';
 BOOLEAN: 'boolean';
 VOID: 'void';
 IF: 'if';
 ELSE: 'else';
 WHILE: 'while';
+DO: 'do';
+FOR: 'for';
 NEW: 'new';
 THIS: 'this';
 TRUE: 'true';
@@ -46,9 +50,17 @@ packageDecl
 classDecl
     : CLASS name=ID (EXTENDS superName=ID)?
         '{'
-        varDecl*
-        methodDecl*
+        classMember*
         '}'
+    ;
+
+classMember
+    : fieldDecl
+    | methodDecl
+    ;
+
+fieldDecl
+    : typeNode = type name=ID ('=' expr)? ';'
     ;
 
 varDecl
@@ -59,12 +71,12 @@ param
     : typeNode = type name=ID
 ;
 
-type locals[boolean isArray=false]
-    : name = (INT|BOOLEAN|VOID|ID) ('[' ']' {$isArray=true;})?
+type locals[int arrayDepth=0]
+    : name = (INT|BOOLEAN|VOID|ID) ('[' ']' {$arrayDepth++;})*
     ;
 
 methodDecl locals[boolean isStatic=false]
-    : (visibility=PUBLIC)? (STATIC {$isStatic=true;})?
+    : (visibility=(PUBLIC | PRIVATE | PROTECTED))? (STATIC {$isStatic=true;})?
         returnType = type name=ID
         '(' (param (',' param)*)? ')'
         '{' varDecl* stmt* '}'
@@ -73,10 +85,28 @@ methodDecl locals[boolean isStatic=false]
 stmt
     : var=expr '=' expr ';' #AssignStmt //
     | RETURN expr? ';' #ReturnStmt //
-    | IF '(' expr ')' stmt ELSE stmt #IfElseStmt //
+    | IF '(' expr ')' thenStmt=stmt ELSE elseStmt=stmt #IfElseStmt //
+    | IF '(' expr ')' thenStmt=stmt #IfStmt //
     | WHILE '(' expr ')' stmt #WhileStmt //
+    | DO stmt WHILE '(' expr ')' ';' #DoWhileStmt //
+    | FOR '(' init=forClause ';' condition=forConditionClause ';' update=forClause ')' stmt #ForStmt //
     | '{' stmt* '}' #BlockStmt //
     | expr ';' #ExprStmt //
+    ;
+
+forClause
+    : forClauseExpr #ForExpr //
+    | #ForEmpty //
+    ;
+
+forConditionClause
+    : expr #ForConditionExpr //
+    | #ForConditionEmpty //
+    ;
+
+forClauseExpr
+    : target=expr '=' value=expr #ForAssignExpr //
+    | expr #ForValueExpr //
     ;
 
 expr
@@ -84,18 +114,26 @@ expr
     | expr '[' expr ']' #ArrayAccessExpr //
     | expr '.' 'length' #LengthExpr //
     | caller=expr '.' name=ID '(' (expr (',' expr)*)? ')' #CallExpr //
-    | NEW INT '[' expr ']' #NewIntArrayExpr //
-    | NEW name = ID '(' ')' #NewObjectExpr //
-    | '!' expr #NotExpr //
-    | expr op= ('*' | '/') expr #BinaryExpr //
+    | NEW INT ('[' expr ']')+ #NewIntArrayExpr //
+    | NEW INT '[' ']' arrayInitializer #NewIntArrayInitializerExpr //
+    | NEW name = ID '(' (expr (',' expr)*)? ')' #NewObjectExpr //
+    | name=ID '(' (expr (',' expr)*)? ')' #ImplicitCallExpr //
+    | op= ('!' | '+' | '-' | '++' | '--') expr #UnaryExpr //
+    | expr op= ('*' | '/' | '%') expr #BinaryExpr //
     | expr op= ('+' | '-') expr #BinaryExpr //
-    | expr op= '<' expr #BinaryExpr //
+    | expr op= ('<' | '>' | '<=' | '>=') expr #BinaryExpr //
+    | expr op= ('==' | '!=') expr #BinaryExpr //
     | expr op= '&&' expr #BinaryExpr //
+    | expr op= '||' expr #BinaryExpr //
     | value=INTEGER #IntegerLiteral //
     | value=TRUE #BooleanLiteral //
     | value=FALSE #BooleanLiteral //
     | THIS #ThisExpr //
     | name=ID #VarRefExpr //
+    ;
+
+arrayInitializer
+    : '{' (expr (',' expr)*)? '}'
     ;
 
 
