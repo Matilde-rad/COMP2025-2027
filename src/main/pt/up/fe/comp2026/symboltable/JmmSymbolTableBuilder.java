@@ -102,25 +102,24 @@ public class JmmSymbolTableBuilder {
         this.className = classDecl.get("name");
         var fullyQualifiedName = packagePath + "." + className;
 
+        var superClassName = classDecl.hasAttribute(JmmAttributes.CLASS_DECL.SUPER_NAME) ? classDecl.get(JmmAttributes.CLASS_DECL.SUPER_NAME) : Object.class.getSimpleName();
+        var superFullyQualifiedName = declaredClasses.get(superClassName);
 
-        if (classDecl.hasAttribute(JmmAttributes.CLASS_DECL.SUPER_NAME)) {
-
-            var superClassName = classDecl.get(JmmAttributes.CLASS_DECL.SUPER_NAME);
-            var implicitClass = importer.tryImplicitImport(superClassName);
-            if(implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
-                reports.add(newError(root, "Class" + superClassName + " is not a declared class"));
-            }
-
-            // Check if className is available
-            if (declaredClasses.containsKey(className)) {
-                reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
-            }
-            declaredClasses.put(className, fullyQualifiedName);
-
+        var implicitClass = importer.tryImplicitImport(superClassName);
+        if(implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
+            reports.add(newError(root, "Class" + superClassName + " is not a declared class"));
         }
+
+        // Check if className is available
+        if (declaredClasses.containsKey(className)) {
+            reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
+        }
+        declaredClasses.put(className, fullyQualifiedName);
+
+
             var methods = buildMethods(classDecl);
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
+        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superFullyQualifiedName, Collections.emptyList(), methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
