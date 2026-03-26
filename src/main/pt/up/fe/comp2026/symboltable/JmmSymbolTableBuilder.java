@@ -17,6 +17,7 @@ import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.specs.util.SpecsCheck;
 
+
 import java.util.*;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
@@ -51,6 +52,16 @@ public class JmmSymbolTableBuilder {
                 null);
     }
 
+    private static Report newWarn(JmmNode node, String message) {
+        return Report.newWarn(
+                Stage.SEMANTIC,
+                NodeUtils.getLine(node),
+                NodeUtils.getColumn(node),
+                message,
+                null);
+
+    }
+
     public static SymbolTableBuilderResult build(JmmNode root) {
         return new JmmSymbolTableBuilder(root).buildInternal();
     }
@@ -69,35 +80,45 @@ public class JmmSymbolTableBuilder {
             var fullyQualifiedPath = String.join(".", pathList);
             var qualifiedPath = pathList.getLast();
             var importedClass = importer.tryClassOf(fullyQualifiedPath);
+
             if (declaredClasses.containsValue(fullyQualifiedPath)) {
                 reports.add(newWarn(root, "Duplicate import declaration:" + fullyQualifiedPath));
                 continue;
             }
             if (declaredClasses.containsKey(qualifiedPath) && declaredClasses.get(qualifiedPath).equals(fullyQualifiedPath)) {
                 reports.add(newError(root, "Invalid import declaration:" + fullyQualifiedPath));
-                break;
             }
+
             if (importedClass.isEmpty()) {
                 reports.add(newError(root, "No class found for " + fullyQualifiedPath));
-                break;
             }
             declaredClasses.put(qualifiedPath, fullyQualifiedPath);
-            imports.add(qualifiedPath);
+            imports.add(fullyQualifiedPath);
         }
         var classDecl = root.getObject("classNode", JmmNode.class);
         SpecsCheck.checkArgument(CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
 
+
         this.className = classDecl.get("name");
         var fullyQualifiedName = packagePath + "." + className;
 
-        // Check if className is available
-        if (declaredClasses.containsKey(className)) {
-            reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
+
+        if (classDecl.hasAttribute(JmmAttributes.CLASS_DECL.SUPER_NAME)) {
+
+            var superClassName = classDecl.get(JmmAttributes.CLASS_DECL.SUPER_NAME);
+            var implicitClass = importer.tryImplicitImport(superClassName);
+            if(implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
+                reports.add(newError(root, "Class" + superClassName + " is not a declared class"));
+            }
+
+            // Check if className is available
+            if (declaredClasses.containsKey(className)) {
+                reports.add(newError(root, "'" + className + "' is already defined in this compilation unit"));
+            }
+            declaredClasses.put(className, fullyQualifiedName);
+
         }
-        declaredClasses.put(className, fullyQualifiedName);
-
-
-        var methods = buildMethods(classDecl);
+            var methods = buildMethods(classDecl);
 
         var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
 
