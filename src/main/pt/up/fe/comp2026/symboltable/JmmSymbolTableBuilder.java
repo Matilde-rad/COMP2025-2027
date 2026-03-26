@@ -62,6 +62,28 @@ public class JmmSymbolTableBuilder {
         var packagePathList = packageDecl.getObjectAsList("path", String.class);
         var packagePath = String.join(".", packagePathList);
 
+        var importNodes =  root.getChildren(IMPORT_DECL);
+
+        for(var importNode : importNodes) {
+            var pathList = importNode.getObjectAsList("path", String.class);
+            var fullyQualifiedPath = String.join(".", pathList);
+            var qualifiedPath = pathList.getLast();
+            var importedClass = importer.tryClassOf(fullyQualifiedPath);
+            if (declaredClasses.containsValue(fullyQualifiedPath)) {
+                reports.add(newWarn(root, "Duplicate import declaration:" + fullyQualifiedPath));
+                continue;
+            }
+            if (declaredClasses.containsKey(qualifiedPath) && declaredClasses.get(qualifiedPath).equals(fullyQualifiedPath)) {
+                reports.add(newError(root, "Invalid import declaration:" + fullyQualifiedPath));
+                break;
+            }
+            if (importedClass.isEmpty()) {
+                reports.add(newError(root, "No class found for " + fullyQualifiedPath));
+                break;
+            }
+            declaredClasses.put(qualifiedPath, fullyQualifiedPath);
+            imports.add(qualifiedPath);
+        }
         var classDecl = root.getObject("classNode", JmmNode.class);
         SpecsCheck.checkArgument(CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
 
