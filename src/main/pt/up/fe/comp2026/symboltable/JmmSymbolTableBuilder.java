@@ -117,8 +117,9 @@ public class JmmSymbolTableBuilder {
         declaredClasses.put(className, fullyQualifiedName);
 
 
-        var fields = classDecl.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(convertType(varDecl.getObject("typeNode", JmmNode.class)), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+        var fields = classDecl.getChildren(CLASS_MEMBER).stream()
+                .flatMap(cm -> cm.getChildren(FIELD_DECL).stream())
+                .map(fieldDecl -> new Symbol(convertType(fieldDecl.getObject("typeNode", JmmNode.class)), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
                 .toList();
 
         var methods = buildMethods(classDecl);
@@ -130,7 +131,8 @@ public class JmmSymbolTableBuilder {
 
     private List<MethodSymbol> buildMethods(JmmNode classDecl) {
 
-        return classDecl.getChildren(METHOD_DECL).stream()
+        return classDecl.getChildren(CLASS_MEMBER).stream()
+                .flatMap(cm -> cm.getChildren(METHOD_DECL).stream())
                 .map(this::buildMethod)
                 .toList();
 
@@ -138,7 +140,7 @@ public class JmmSymbolTableBuilder {
 
     private JmmType convertType(JmmNode typeNode) {
         var name = typeNode.get("name");
-        var isArray = typeNode.getBoolean(JmmAttributes.TYPE.IS_ARRAY, false);
+        var isArray = typeNode.getInteger(JmmAttributes.TYPE.ARRAY_DEPTH, 0) > 0;
 
         JmmType baseType;
         var primitiveOpt = JmmPrimitiveType.fromString(name);
@@ -172,6 +174,18 @@ public class JmmSymbolTableBuilder {
         var locals = method.getChildren(VAR_DECL).stream()
                 .map(varDecl -> new Symbol(convertType(varDecl.getObject("typeNode", JmmNode.class)), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
                 .toList();
+
+        var seen = new HashSet<String>();
+        for (var param : params) {
+            if (!seen.add(param.name())) {
+                reports.add(newError(method, "Duplicate parameter name '" + param.name() + "' in method '" + methodName + "'"));
+            }
+        }
+        for (var local : locals) {
+            if (!seen.add(local.name())) {
+                reports.add(newError(method, "Duplicate local variable name '" + local.name() + "' in method '" + methodName + "'"));
+            }
+        }
 
         var visibility = method.hasAttribute(JmmAttributes.METHOD_DECL.VISIBILITY) ? Visibility.PUBLIC : Visibility.PACKAGE_PROTECTED;
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
