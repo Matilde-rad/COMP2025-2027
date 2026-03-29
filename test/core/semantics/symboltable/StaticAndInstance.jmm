@@ -1,0 +1,19 @@
+package core.semantics.symboltable;
+
+class StaticAndInstance {
+    int value;
+
+    public static void main(String[] args) {
+        StaticAndInstance obj;
+        obj = new StaticAndInstance();
+        obj.compute();
+    }
+
+    public static int helper() {
+        return 42;
+    }
+
+    public int compute() {
+        return value;
+    }
+}

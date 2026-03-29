@@ -106,8 +106,10 @@ public class JmmSymbolTableBuilder {
         var superFullyQualifiedName = declaredClasses.get(superClassName);
 
         var implicitClass = importer.tryImplicitImport(superClassName);
-        if(implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
+        if (implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
             reports.add(newError(root, "Class" + superClassName + " is not a declared class"));
+        } else if (superFullyQualifiedName == null && implicitClass.isPresent()) {
+            superFullyQualifiedName = implicitClass.get().getFullyQualifiedName();
         }
 
         // Check if className is available

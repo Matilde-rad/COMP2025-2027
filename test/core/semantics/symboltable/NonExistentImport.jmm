@@ -1,0 +1,9 @@
+package core.semantics.symboltable;
+
+import totally.fake.DoesNotExist;
+
+class NonExistentImport {
+    public int foo() {
+        return 0;
+    }
+}

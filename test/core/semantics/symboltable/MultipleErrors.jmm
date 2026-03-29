@@ -1,0 +1,13 @@
+package core.semantics.symboltable;
+
+class MultipleErrors {
+    public void foo(int x, int x) {
+        x = 0;
+    }
+
+    public void bar() {
+        int y;
+        int y;
+        y = 0;
+    }
+}

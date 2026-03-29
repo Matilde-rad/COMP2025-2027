@@ -1,0 +1,17 @@
+package core.semantics.symboltable;
+
+class OverloadedMethods {
+    public int compute() {
+        return 0;
+    }
+
+    public int compute(int a) {
+        return a;
+    }
+
+    public int compute(int a, int b) {
+        int result;
+        result = a + b;
+        return result;
+    }
+}
