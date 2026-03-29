@@ -117,9 +117,13 @@ public class JmmSymbolTableBuilder {
         declaredClasses.put(className, fullyQualifiedName);
 
 
-            var methods = buildMethods(classDecl);
+        var fields = classDecl.getChildren(VAR_DECL).stream()
+                .map(varDecl -> new Symbol(convertType(varDecl.getObject("typeNode", JmmNode.class)), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .toList();
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superFullyQualifiedName, Collections.emptyList(), methods, importer);
+        var methods = buildMethods(classDecl);
+
+        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superFullyQualifiedName, fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
@@ -132,21 +136,44 @@ public class JmmSymbolTableBuilder {
 
     }
 
+    private JmmType convertType(JmmNode typeNode) {
+        var name = typeNode.get("name");
+        var isArray = typeNode.getBoolean(JmmAttributes.TYPE.IS_ARRAY, false);
+
+        JmmType baseType;
+        var primitiveOpt = JmmPrimitiveType.fromString(name);
+        if (primitiveOpt.isPresent()) {
+            baseType = primitiveOpt.get();
+        } else if (declaredClasses.containsKey(name)) {
+            var fqn = declaredClasses.get(name);
+            baseType = JmmClassType.ofInstance(fqn, imports.contains(fqn));
+        } else {
+            var implicitOpt = importer.tryImplicitImport(name);
+            if (implicitOpt.isPresent()) {
+                baseType = JmmClassType.ofInstance(implicitOpt.get().getFullyQualifiedName(), false);
+            } else {
+                baseType = JmmClassType.ofInstance(name, false);
+            }
+        }
+
+        return isArray ? JmmArrayType.of(baseType) : baseType;
+    }
+
     private MethodSymbol buildMethod(JmmNode method) {
         var methodName = method.get("name");
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming return type of method is always int, and always has a single int parameter, needs to be expanded");
-        var returnType = TypeUtils.intType();
+        var returnTypeNode = method.getObject("returnType", JmmNode.class);
+        var returnType = convertType(returnTypeNode);
 
-
-        var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
-
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
-        var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.intType(), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+        var params = method.getChildren(PARAM).stream()
+                .map(param -> new Symbol(convertType(param.getObject("typeNode", JmmNode.class)), param.get(JmmAttributes.PARAM.NAME)))
                 .toList();
 
-        var visibility =  Visibility.PUBLIC;
+        var locals = method.getChildren(VAR_DECL).stream()
+                .map(varDecl -> new Symbol(convertType(varDecl.getObject("typeNode", JmmNode.class)), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .toList();
+
+        var visibility = method.hasAttribute(JmmAttributes.METHOD_DECL.VISIBILITY) ? Visibility.PUBLIC : Visibility.PACKAGE_PROTECTED;
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
