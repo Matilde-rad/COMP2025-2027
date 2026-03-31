@@ -22,6 +22,7 @@ public class JmmSymbolTableBuilder {
     private final JmmNode root;
     private final Importer importer;
     public String className;
+    private String fullyQualifiedName;
     private final List<Report> reports;
     private final List<String> imports;
     private final Map<String, String> declaredClasses;
@@ -95,7 +96,7 @@ public class JmmSymbolTableBuilder {
 
 
         this.className = classDecl.get("name");
-        var fullyQualifiedName = packagePath + "." + className;
+        this.fullyQualifiedName = packagePath + "." + className;
 
         var superClassName = classDecl.hasAttribute(JmmAttributes.CLASS_DECL.SUPER_NAME) ? classDecl.get(JmmAttributes.CLASS_DECL.SUPER_NAME) : Object.class.getSimpleName();
         var superFullyQualifiedName = declaredClasses.get(superClassName);
@@ -116,7 +117,7 @@ public class JmmSymbolTableBuilder {
 
         var fields = classDecl.getChildren(CLASS_MEMBER).stream()
                 .flatMap(cm -> cm.getChildren(FIELD_DECL).stream())
-                .map(fieldDecl -> new Symbol(TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
+                .map(fieldDecl -> new Symbol(TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
                 .toList();
 
         var methods = buildMethods(classDecl);
@@ -139,14 +140,14 @@ public class JmmSymbolTableBuilder {
         var methodName = method.get("name");
 
         var returnTypeNode = method.getObject("returnType", JmmNode.class);
-        var returnType = TypeUtils.convertType(returnTypeNode, imports);
+        var returnType = TypeUtils.convertType(returnTypeNode, imports, fullyQualifiedName);
 
         var params = method.getChildren(PARAM).stream()
-                .map(param -> new Symbol(TypeUtils.convertType(param.getObject("typeNode", JmmNode.class), imports), param.get(JmmAttributes.PARAM.NAME)))
+                .map(param -> new Symbol(TypeUtils.convertType(param.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), param.get(JmmAttributes.PARAM.NAME)))
                 .toList();
 
         var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.convertType(varDecl.getObject("typeNode", JmmNode.class), imports), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .map(varDecl -> new Symbol(TypeUtils.convertType(varDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
                 .toList();
 
         var seen = new HashSet<String>();

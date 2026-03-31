@@ -41,7 +41,7 @@ public class TypeUtils {
         return JmmPrimitiveType.INT;
     }
 
-    public static JmmType convertType(JmmNode typeNode, List<String> imports) {
+    public static JmmType convertType(JmmNode typeNode, List<String> imports, String currentClassFQN) {
         assert (TYPE.check(typeNode));
 
         var name = typeNode.get("name");
@@ -51,6 +51,8 @@ public class TypeUtils {
         var primitiveOpt = JmmPrimitiveType.fromString(name);
         if (primitiveOpt.isPresent()) {
             baseType = primitiveOpt.get();
+        } else if (currentClassFQN.equals(name) || currentClassFQN.endsWith("." + name)) {
+            baseType = JmmClassType.ofInstance(currentClassFQN, false);
         } else {
             var fqn = imports.stream()
                     .filter(imp -> imp.equals(name) || imp.endsWith("." + name))
@@ -66,7 +68,7 @@ public class TypeUtils {
     }
 
     public JmmType convertType(JmmNode typeNode) {
-        return convertType(typeNode, table.getImports());
+        return convertType(typeNode, table.getImports(), table.getFullyQualifiedName());
     }
 
 
