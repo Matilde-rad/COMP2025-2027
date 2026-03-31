@@ -45,7 +45,7 @@ public class TypeUtils {
         assert (TYPE.check(typeNode));
 
         var name = typeNode.get("name");
-        var isArray = typeNode.getInteger(JmmAttributes.TYPE.ARRAY_DEPTH, 0) > 0;
+        var arrayDepth = typeNode.getInteger(JmmAttributes.TYPE.ARRAY_DEPTH, 0);
 
         JmmType baseType;
         var primitiveOpt = JmmPrimitiveType.fromString(name);
@@ -64,7 +64,7 @@ public class TypeUtils {
             }
         }
 
-        return isArray ? JmmArrayType.of(baseType) : baseType;
+        return arrayDepth > 0 ? JmmArrayType.of(baseType, arrayDepth) : baseType;
     }
 
     public JmmType convertType(JmmNode typeNode) {
