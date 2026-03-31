@@ -81,7 +81,10 @@ public class TypeUtils {
     public JmmType getExprType(JmmNode expr) {
         return switch (expr.getKind()) {
             case INTEGER_LITERAL -> intType();
+            case BOOLEAN_LITERAL -> JmmPrimitiveType.BOOLEAN;
             case BINARY_EXPR -> getBinExprType(expr);
+            case UNARY_EXPR -> getUnaryExprType(expr);
+            case PARENTHESIS_EXPR -> getExprType(expr.getChild(0));
             case VAR_REF_EXPR -> getVarExprType(expr);
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
@@ -110,10 +113,41 @@ public class TypeUtils {
         // Get operator
         String operator = binaryExpr.get("op");
 
+        var left = getExprType(binaryExpr.getChild(0));
+        var right = getExprType(binaryExpr.getChild(1));
+
         return switch (operator) {
-            case "+", "*" -> intType();
+            case "+", "-", "*", "/" -> {
+                if (!left.equals(intType()) || !right.equals(intType()))
+                    throw new RuntimeException("Operands of '" + operator + "' must be int, got " + left + " and " + right);
+                yield intType();
+            }
+            case "<", ">", "<=", ">=" -> {
+                if (!left.equals(intType()) || !right.equals(intType()))
+                    throw new RuntimeException("Operands of '" + operator + "' must be int, got " + left + " and " + right);
+                yield JmmPrimitiveType.BOOLEAN;
+            }
+            case "==", "!=" -> {
+                if (!left.equals(right))
+                    throw new RuntimeException("Operands of '" + operator + "' must be same type, got " + left + " and " + right);
+                yield JmmPrimitiveType.BOOLEAN;
+            }
+            case "&&", "||" -> {
+                if (!left.equals(JmmPrimitiveType.BOOLEAN) || !right.equals(JmmPrimitiveType.BOOLEAN))
+                    throw new RuntimeException("Operands of '" + operator + "' must be boolean, got " + left + " and " + right);
+                yield JmmPrimitiveType.BOOLEAN;
+            }
             default ->
                     throw new RuntimeException("Unknown operator '" + operator + "' of expression '" + binaryExpr + "'");
+        };
+    }
+
+    private JmmType getUnaryExprType(JmmNode unaryExpr) {
+        String op = unaryExpr.get("op");
+        return switch (op) {
+            case "!" -> JmmPrimitiveType.BOOLEAN;
+            case "-", "+", "++", "--" -> intType();
+            default -> throw new RuntimeException("Unknown unary operator '" + op + "'");
         };
     }
 
