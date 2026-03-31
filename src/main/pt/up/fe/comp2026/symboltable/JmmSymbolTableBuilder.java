@@ -189,7 +189,16 @@ public class JmmSymbolTableBuilder {
             }
         }
 
-        var visibility = method.hasAttribute(JmmAttributes.METHOD_DECL.VISIBILITY) ? Visibility.PUBLIC : Visibility.PACKAGE_PROTECTED;
+        Visibility visibility = Visibility.PACKAGE_PROTECTED;
+        if (method.hasAttribute(JmmAttributes.METHOD_DECL.VISIBILITY)) {
+            visibility = switch (method.get(JmmAttributes.METHOD_DECL.VISIBILITY)) {
+                case "public" -> Visibility.PUBLIC;
+                case "protected" -> Visibility.PROTECTED;
+                case "private" -> Visibility.PRIVATE;
+                default -> Visibility.PACKAGE_PROTECTED;
+            };
+        }
+
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
