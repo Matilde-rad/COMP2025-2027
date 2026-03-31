@@ -4,14 +4,9 @@ import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.Visibility;
 import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
-import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
-import pt.up.fe.comp.jmm.utils.Attributes;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
@@ -121,7 +116,7 @@ public class JmmSymbolTableBuilder {
 
         var fields = classDecl.getChildren(CLASS_MEMBER).stream()
                 .flatMap(cm -> cm.getChildren(FIELD_DECL).stream())
-                .map(fieldDecl -> new Symbol(convertType(fieldDecl.getObject("typeNode", JmmNode.class)), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
+                .map(fieldDecl -> new Symbol(TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
                 .toList();
 
         var methods = buildMethods(classDecl);
@@ -140,41 +135,18 @@ public class JmmSymbolTableBuilder {
 
     }
 
-    private JmmType convertType(JmmNode typeNode) {
-        var name = typeNode.get("name");
-        var isArray = typeNode.getInteger(JmmAttributes.TYPE.ARRAY_DEPTH, 0) > 0;
-
-        JmmType baseType;
-        var primitiveOpt = JmmPrimitiveType.fromString(name);
-        if (primitiveOpt.isPresent()) {
-            baseType = primitiveOpt.get();
-        } else if (declaredClasses.containsKey(name)) {
-            var fqn = declaredClasses.get(name);
-            baseType = JmmClassType.ofInstance(fqn, imports.contains(fqn));
-        } else {
-            var implicitOpt = importer.tryImplicitImport(name);
-            if (implicitOpt.isPresent()) {
-                baseType = JmmClassType.ofInstance(implicitOpt.get().getFullyQualifiedName(), false);
-            } else {
-                baseType = JmmClassType.ofInstance(name, false);
-            }
-        }
-
-        return isArray ? JmmArrayType.of(baseType) : baseType;
-    }
-
     private MethodSymbol buildMethod(JmmNode method) {
         var methodName = method.get("name");
 
         var returnTypeNode = method.getObject("returnType", JmmNode.class);
-        var returnType = convertType(returnTypeNode);
+        var returnType = TypeUtils.convertType(returnTypeNode, imports);
 
         var params = method.getChildren(PARAM).stream()
-                .map(param -> new Symbol(convertType(param.getObject("typeNode", JmmNode.class)), param.get(JmmAttributes.PARAM.NAME)))
+                .map(param -> new Symbol(TypeUtils.convertType(param.getObject("typeNode", JmmNode.class), imports), param.get(JmmAttributes.PARAM.NAME)))
                 .toList();
 
         var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(convertType(varDecl.getObject("typeNode", JmmNode.class)), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .map(varDecl -> new Symbol(TypeUtils.convertType(varDecl.getObject("typeNode", JmmNode.class), imports), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
                 .toList();
 
         var seen = new HashSet<String>();

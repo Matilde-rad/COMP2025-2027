@@ -8,6 +8,7 @@ import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
+import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.comp2026.jmm.ast.JmmKind;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTable;
 import pt.up.fe.specs.util.SpecsCheck;
@@ -40,12 +41,32 @@ public class TypeUtils {
         return JmmPrimitiveType.INT;
     }
 
-    public JmmType convertType(JmmNode typeNode) {
+    public static JmmType convertType(JmmNode typeNode, List<String> imports) {
         assert (TYPE.check(typeNode));
 
-        System.out.println("[TODO] TypeUtils.convertType(): Implement for classes and arrays");
         var name = typeNode.get("name");
-        return JmmPrimitiveType.fromString(name).orElseThrow();
+        var isArray = typeNode.getInteger(JmmAttributes.TYPE.ARRAY_DEPTH, 0) > 0;
+
+        JmmType baseType;
+        var primitiveOpt = JmmPrimitiveType.fromString(name);
+        if (primitiveOpt.isPresent()) {
+            baseType = primitiveOpt.get();
+        } else {
+            var fqn = imports.stream()
+                    .filter(imp -> imp.equals(name) || imp.endsWith("." + name))
+                    .findFirst();
+            if (fqn.isPresent()) {
+                baseType = JmmClassType.ofInstance(fqn.get(), true);
+            } else {
+                baseType = JmmClassType.ofInstance(name, false);
+            }
+        }
+
+        return isArray ? JmmArrayType.of(baseType) : baseType;
+    }
+
+    public JmmType convertType(JmmNode typeNode) {
+        return convertType(typeNode, table.getImports());
     }
 
 
@@ -73,11 +94,12 @@ public class TypeUtils {
         // Get name of the method
         var methodName = methodDecl.get("name");
 
-        System.out.println("[TODO] TypeUtils.getMethodDeclSignature(): Supporting only methods with a single parameter that is an int, needs to be expanded");
-        var params = List.of(intType());
+        var paramTypes = methodDecl.getChildren(PARAM).stream()
+                .map(param -> convertType(param.getObject("typeNode", JmmNode.class)))
+                .toList();
 
         // Create method signature with method name and types of parameters
-        return new Signature(methodName, params);
+        return new Signature(methodName, paramTypes);
     }
 
 
@@ -94,8 +116,25 @@ public class TypeUtils {
     }
 
     private JmmType getVarExprType(JmmNode varRefExpr) {
-        System.out.println("[TODO] TypeUtils.getVarExprType(): Implement type inference for VarExpr. You will need to determine in which method the VarRef is and use the symbol table");
-        return intType();
+        var name = varRefExpr.get("name");
+
+        // Find enclosing method declaration
+        var methodDecl = varRefExpr.getAncestor(METHOD_DECL);
+        if (methodDecl.isPresent()) {
+            var signature = getMethodDeclSignature(methodDecl.get());
+            var methodSymbol = table.getMethod(signature);
+            if (methodSymbol.isPresent()) {
+                var local = methodSymbol.get().getLocalVariable(name);
+                if (local.isPresent()) return local.get().type();
+
+                var param = methodSymbol.get().getParameter(name);
+                if (param.isPresent()) return param.get().type();
+            }
+        }
+
+        // Fall back to fields
+        return table.getField(name).map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
+                .orElseThrow(() -> new RuntimeException("Cannot find variable '" + name + "'"));
     }
 
 }
