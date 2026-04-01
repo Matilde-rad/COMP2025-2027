@@ -20,11 +20,35 @@ public class AssignCheck extends AnalysisVisitor {
     public void buildVisitor() {
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
+        addVisit(FIELD_DECL, this::visitFieldDecl);
     }
 
     private Void visitMethodDecl(JmmNode method, SymbolTable table) {
         var signature = TypeUtils.with(table).getMethodDeclSignature(method);
         currentMethod = table.getMethod(signature).orElseThrow();
+        return null;
+    }
+
+    // Checks that a field initializer type matches the declared field type (e.g., int a = true is invalid)
+    private Void visitFieldDecl(JmmNode fieldDecl, SymbolTable table) {
+        var children = fieldDecl.getChildren();
+        // Child 0 is the type node; child 1 (if present) is the initializer expression
+        if (children.size() <= 1) return null;
+
+        try {
+            var types = TypeUtils.with(table);
+            var fieldType = types.convertType(fieldDecl.getObject("typeNode", JmmNode.class));
+            var initType = types.getExprType(children.get(1));
+
+            if (!types.isAssignableTo(initType, fieldType)) {
+                addReport(newError(fieldDecl, "Type mismatch: cannot initialize field of type " + fieldType + " with " + initType + "."));
+            }
+        } catch (UnsupportedOperationException e) {
+            // Can't determine type, skip
+        } catch (RuntimeException e) {
+            addReport(newError(fieldDecl, e.getMessage()));
+        }
+
         return null;
     }
 
