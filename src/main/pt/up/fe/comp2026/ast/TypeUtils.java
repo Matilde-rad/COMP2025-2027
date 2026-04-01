@@ -86,6 +86,8 @@ public class TypeUtils {
             case UNARY_EXPR -> getUnaryExprType(expr);
             case PARENTHESIS_EXPR -> getExprType(expr.getChild(0));
             case VAR_REF_EXPR -> getVarExprType(expr);
+            case THIS_EXPR -> JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
+            case CALL_EXPR -> getCallExprType(expr);
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
@@ -149,6 +151,50 @@ public class TypeUtils {
             case "-", "+", "++", "--" -> intType();
             default -> throw new RuntimeException("Unknown unary operator '" + op + "'");
         };
+    }
+
+    private JmmType getCallExprType(JmmNode callExpr) {
+        var caller = callExpr.getChild(0);
+        var methodName = callExpr.get("name");
+
+        // Resolve the caller's class type
+        JmmType callerType;
+        if (THIS_EXPR.check(caller)) {
+            callerType = JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
+        } else {
+            callerType = getExprType(caller);
+        }
+
+        if (!(callerType instanceof JmmClassType classType)) {
+            throw new UnsupportedOperationException("Cannot resolve method call on non-class type");
+        }
+
+        var fqn = classType.fullyQualifiedName();
+
+        // Local method
+        if (fqn.equals(table.getFullyQualifiedName())) {
+            var methods = table.getMethods(methodName);
+            if (!methods.isEmpty()) return methods.getFirst().returnType();
+
+            // Check super
+            var superFQN = table.getSuperFullyQualifiedName();
+            if (superFQN != null) {
+                var superTable = table.getImportedSymbolTable(superFQN);
+                if (superTable.isPresent()) {
+                    var superMethods = superTable.get().getMethods(methodName);
+                    if (!superMethods.isEmpty()) return superMethods.getFirst().returnType();
+                }
+            }
+        } else {
+            // External method
+            var importedTable = table.getImportedSymbolTable(fqn);
+            if (importedTable.isPresent()) {
+                var methods = importedTable.get().getMethods(methodName);
+                if (!methods.isEmpty()) return methods.getFirst().returnType();
+            }
+        }
+
+        throw new UnsupportedOperationException("Cannot resolve return type of method '" + methodName + "'");
     }
 
     private JmmType getVarExprType(JmmNode varRefExpr) {

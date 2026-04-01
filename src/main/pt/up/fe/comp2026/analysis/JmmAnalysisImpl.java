@@ -8,6 +8,7 @@ import pt.up.fe.comp.jmm.parser.JmmParserResult;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.ReportType;
 import pt.up.fe.comp.jmm.report.Stage;
+import pt.up.fe.comp2026.analysis.passes.AssignCheck;
 import pt.up.fe.comp2026.analysis.passes.CallCheck;
 import pt.up.fe.comp2026.analysis.passes.ConditionCheck;
 import pt.up.fe.comp2026.analysis.passes.ForCheck;
@@ -36,7 +37,8 @@ public class JmmAnalysisImpl implements JmmAnalysis {
                 new ConditionCheck(),
                 new ReturnCheck(),
                 new ForCheck(),
-                new CallCheck()
+                new CallCheck(),
+                new AssignCheck()
         );
     }
 
