@@ -94,7 +94,10 @@ public class TypeUtils {
             case CALL_EXPR -> getCallExprType(expr);
             case NEW_OBJECT_EXPR -> getNewObjectExprType(expr);
             case FIELD_ACCESS_EXPR -> getFieldAccessExprType(expr);
-            case NEW_INT_ARRAY_EXPR -> JmmArrayType.of(intType(), 1);
+            case NEW_INT_ARRAY_EXPR -> getNewIntArrayExprType(expr);
+            case NEW_INT_ARRAY_INITIALIZER_EXPR -> JmmArrayType.of(intType(), 1);
+            case ARRAY_ACCESS_EXPR -> getArrayAccessExprType(expr);
+            case LENGTH_EXPR -> getLengthExprType(expr);
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
@@ -169,6 +172,34 @@ public class TypeUtils {
         };
     }
 
+    private JmmType getArrayAccessExprType(JmmNode arrayAccessExpr) {
+        var arrayExpr = arrayAccessExpr.getChild(0);
+        var indexExpr = arrayAccessExpr.getChild(1);
+
+        var arrayType = getExprType(arrayExpr);
+        if (!(arrayType instanceof JmmArrayType arrType)) {
+            throw new RuntimeException("Array access on non-array type " + arrayType);
+        }
+
+        var indexType = getExprType(indexExpr);
+        if (!indexType.equals(intType())) {
+            throw new RuntimeException("Array index must be int, got " + indexType);
+        }
+
+        // Unwrap one dimension
+        return arrType.dimension() > 1
+                ? JmmArrayType.of(arrType.itemType(), arrType.dimension() - 1)
+                : arrType.itemType();
+    }
+
+    private JmmType getLengthExprType(JmmNode lengthExpr) {
+        var targetType = getExprType(lengthExpr.getChild(0));
+        if (!(targetType instanceof JmmArrayType)) {
+            throw new RuntimeException("'.length' can only be used on arrays, got " + targetType);
+        }
+        return intType();
+    }
+
     private JmmType getFieldAccessExprType(JmmNode fieldAccessExpr) {
         var caller = fieldAccessExpr.getChild(0);
         var fieldName = fieldAccessExpr.get("name");
@@ -194,6 +225,11 @@ public class TypeUtils {
         }
 
         throw new UnsupportedOperationException("Cannot resolve field access on " + classType);
+    }
+
+    private JmmType getNewIntArrayExprType(JmmNode newIntArrayExpr) {
+        // Total dimensions = number of children (SizedDimension + EmptyDimension nodes)
+        return JmmArrayType.of(intType(), newIntArrayExpr.getChildren().size());
     }
 
     private JmmType getNewObjectExprType(JmmNode newObjectExpr) {

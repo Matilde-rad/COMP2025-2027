@@ -115,7 +115,7 @@ expr
     | expr '.' 'length' #LengthExpr //
     | caller=expr '.' name=ID '(' (expr (',' expr)*)? ')' #CallExpr //
     | expr '.' name=ID #FieldAccessExpr //
-    | NEW INT ('[' expr ']')+ #NewIntArrayExpr //
+    | NEW INT arrayDimension arrayDimension* #NewIntArrayExpr //
     | NEW INT '[' ']' arrayInitializer #NewIntArrayInitializerExpr //
     | NEW name = ID '(' (expr (',' expr)*)? ')' #NewObjectExpr //
     | name=ID '(' (expr (',' expr)*)? ')' #ImplicitCallExpr //
@@ -131,6 +131,11 @@ expr
     | value=FALSE #BooleanLiteral //
     | THIS #ThisExpr //
     | name=ID #VarRefExpr //
+    ;
+
+arrayDimension
+    : '[' expr ']' #SizedDimension //
+    | '[' ']' #EmptyDimension //
     ;
 
 arrayInitializer
