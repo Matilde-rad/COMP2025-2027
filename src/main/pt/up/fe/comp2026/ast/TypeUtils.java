@@ -94,6 +94,7 @@ public class TypeUtils {
             case CALL_EXPR -> getCallExprType(expr);
             case NEW_OBJECT_EXPR -> getNewObjectExprType(expr);
             case FIELD_ACCESS_EXPR -> getFieldAccessExprType(expr);
+            case NEW_INT_ARRAY_EXPR -> JmmArrayType.of(intType(), 1);
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
