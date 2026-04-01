@@ -125,7 +125,7 @@ public class TypeUtils {
         var right = getExprType(binaryExpr.getChild(1));
 
         return switch (operator) {
-            case "+", "-", "*", "/" -> {
+            case "+", "-", "*", "/", "%" -> {
                 if (!left.equals(intType()) || !right.equals(intType()))
                     throw new RuntimeException("Operands of '" + operator + "' must be int, got " + left + " and " + right);
                 yield intType();
@@ -152,9 +152,18 @@ public class TypeUtils {
 
     private JmmType getUnaryExprType(JmmNode unaryExpr) {
         String op = unaryExpr.get("op");
+        var operandType = getExprType(unaryExpr.getChild(0));
         return switch (op) {
-            case "!" -> JmmPrimitiveType.BOOLEAN;
-            case "-", "+", "++", "--" -> intType();
+            case "!" -> {
+                if (!operandType.equals(JmmPrimitiveType.BOOLEAN))
+                    throw new RuntimeException("Operand of '!' must be boolean, got " + operandType);
+                yield JmmPrimitiveType.BOOLEAN;
+            }
+            case "-", "+", "++", "--" -> {
+                if (!operandType.equals(intType()))
+                    throw new RuntimeException("Operand of '" + op + "' must be int, got " + operandType);
+                yield intType();
+            }
             default -> throw new RuntimeException("Unknown unary operator '" + op + "'");
         };
     }
