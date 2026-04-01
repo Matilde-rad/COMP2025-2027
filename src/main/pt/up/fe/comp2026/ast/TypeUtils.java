@@ -160,11 +160,30 @@ public class TypeUtils {
     }
 
     private JmmType getFieldAccessExprType(JmmNode fieldAccessExpr) {
+        var caller = fieldAccessExpr.getChild(0);
         var fieldName = fieldAccessExpr.get("name");
-        // For now, look up in the current class fields
-        return table.getField(fieldName)
-                .map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
-                .orElseThrow(() -> new RuntimeException("Field '" + fieldName + "' does not exist."));
+
+        var callerType = getExprType(caller);
+        if (!(callerType instanceof JmmClassType classType)) {
+            throw new RuntimeException("Cannot access field on non-class type " + callerType);
+        }
+
+        // Current class: look up in our own fields
+        if (classType.fullyQualifiedName().equals(table.getFullyQualifiedName())) {
+            return table.getField(fieldName)
+                    .map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
+                    .orElseThrow(() -> new RuntimeException("Field '" + fieldName + "' does not exist."));
+        }
+
+        // External class: look up via imported symbol table
+        var importedTable = table.getImportedSymbolTable(classType.fullyQualifiedName());
+        if (importedTable.isPresent()) {
+            return importedTable.get().getField(fieldName)
+                    .map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
+                    .orElseThrow(() -> new RuntimeException("Field '" + fieldName + "' does not exist in '" + classType.name() + "'."));
+        }
+
+        throw new UnsupportedOperationException("Cannot resolve field access on " + classType);
     }
 
     private JmmType getNewObjectExprType(JmmNode newObjectExpr) {
