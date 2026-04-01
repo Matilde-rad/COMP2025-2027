@@ -114,6 +114,7 @@ expr
     | expr '[' expr ']' #ArrayAccessExpr //
     | expr '.' 'length' #LengthExpr //
     | caller=expr '.' name=ID '(' (expr (',' expr)*)? ')' #CallExpr //
+    | expr '.' name=ID #FieldAccessExpr //
     | NEW INT ('[' expr ']')+ #NewIntArrayExpr //
     | NEW INT '[' ']' arrayInitializer #NewIntArrayInitializerExpr //
     | NEW name = ID '(' (expr (',' expr)*)? ')' #NewObjectExpr //

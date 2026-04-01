@@ -93,6 +93,7 @@ public class TypeUtils {
             case THIS_EXPR -> JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
             case CALL_EXPR -> getCallExprType(expr);
             case NEW_OBJECT_EXPR -> getNewObjectExprType(expr);
+            case FIELD_ACCESS_EXPR -> getFieldAccessExprType(expr);
             default ->
                     throw new UnsupportedOperationException("Can't compute type for expression kind '" + expr.getKind() + "'");
         };
@@ -156,6 +157,14 @@ public class TypeUtils {
             case "-", "+", "++", "--" -> intType();
             default -> throw new RuntimeException("Unknown unary operator '" + op + "'");
         };
+    }
+
+    private JmmType getFieldAccessExprType(JmmNode fieldAccessExpr) {
+        var fieldName = fieldAccessExpr.get("name");
+        // For now, look up in the current class fields
+        return table.getField(fieldName)
+                .map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
+                .orElseThrow(() -> new RuntimeException("Field '" + fieldName + "' does not exist."));
     }
 
     private JmmType getNewObjectExprType(JmmNode newObjectExpr) {
