@@ -38,6 +38,10 @@ public class UndeclaredVariable extends AnalysisVisitor {
         if (table.getField(name).isPresent())
             return null;
 
+        // Check if it's a class name (used for static method calls like N.zero() frmo the test case)
+        if (name.equals(table.getClassName()))
+            return null;
+
         addReport(newError(varRefExpr, String.format("Variable '%s' does not exist.", name)));
         return null;
     }

@@ -330,8 +330,15 @@ public class TypeUtils {
         }
 
         // Fall back to fields
-        return table.getField(name).map(pt.up.fe.comp.jmm.analysis.table.Symbol::type)
-                .orElseThrow(() -> new RuntimeException("Cannot find variable '" + name + "'"));
+        var field = table.getField(name);
+        if (field.isPresent()) return field.get().type();
+
+        // Check if it's the current class name (static reference like N.zero() from the test case)
+        if (name.equals(table.getClassName())) {
+            return JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
+        }
+
+        throw new RuntimeException("Cannot find variable '" + name + "'");
     }
 
 }
