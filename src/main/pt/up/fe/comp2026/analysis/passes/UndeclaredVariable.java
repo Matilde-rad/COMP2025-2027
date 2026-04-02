@@ -42,6 +42,11 @@ public class UndeclaredVariable extends AnalysisVisitor {
         if (name.equals(table.getClassName()))
             return null;
 
+        // Imported classes can appear as static call callers
+        var importSuffix = "." + name;
+        if (table.getImports().stream().anyMatch(imp -> imp.equals(name) || imp.endsWith(importSuffix)))
+            return null;
+
         addReport(newError(varRefExpr, String.format("Variable '%s' does not exist.", name)));
         return null;
     }

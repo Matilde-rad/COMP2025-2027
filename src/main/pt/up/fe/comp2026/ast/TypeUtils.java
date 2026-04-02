@@ -375,6 +375,16 @@ public class TypeUtils {
             return JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
         }
 
+        // Imported classes can also be valid expression roots for static calls.
+        var importedFqn = table.getImportedFullyQualifiedName(name);
+        if (importedFqn.isPresent()) {
+            return JmmClassType.ofInstance(importedFqn.get(), true);
+        }
+
+        if (table.isImplicitImport(name)) {
+            return JmmClassType.ofInstance(name, false);
+        }
+
         throw new RuntimeException("Cannot find variable '" + name + "'");
     }
 

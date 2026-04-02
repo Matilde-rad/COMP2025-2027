@@ -10,6 +10,7 @@ import pt.up.fe.comp2026.analysis.AnalysisVisitor;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTable;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static pt.up.fe.comp2026.jmm.ast.JmmKind.*;
@@ -123,22 +124,20 @@ public class CallCheck extends AnalysisVisitor {
 
     // Looks for the method in the current class first, then in the superclass (via reflection). Reports error if not found.
     private void checkLocalOrInheritedMethod(JmmNode node, String methodName, List<JmmNode> args, SymbolTable table) {
-        var localMethods = table.getMethods(methodName);
-        if (!localMethods.isEmpty()) {
-            checkMethodArgs(node, localMethods, methodName, args, table);
-            return;
-        }
+        var candidates = new ArrayList<MethodSymbol>(table.getMethods(methodName));
 
         var superFQN = jmmTable.getSuperFullyQualifiedName();
         if (superFQN != null) {
             var superTable = jmmTable.getImportedSymbolTable(superFQN);
             if (superTable.isPresent()) {
                 var superMethods = superTable.get().getMethods(methodName);
-                if (!superMethods.isEmpty()) {
-                    checkMethodArgs(node, superMethods, methodName, args, table);
-                    return;
-                }
+                candidates.addAll(superMethods);
             }
+        }
+
+        if (!candidates.isEmpty()) {
+            checkMethodArgs(node, candidates, methodName, args, table);
+            return;
         }
 
         addReport(newError(node, "Method '" + methodName + "' does not exist."));
