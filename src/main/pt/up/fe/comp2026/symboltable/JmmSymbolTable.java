@@ -136,18 +136,19 @@ public class JmmSymbolTable extends AJmmSymbolTable {
     }
 
     public Optional<SymbolTable> getImportedSymbolTable(String className) {
-
-        if (!this.imports.contains(className)) {
-            //then it is already fully qualified name and it is imported
+        // if className is directly in the imports list it is already a FQN
+        if (this.imports.contains(className)) {
             return this.importer.getSymbolTableOf(className);
         }
-        //else, try to get fully qualified name
+        // className may be a simple name
         var fullyQualifiedName = this.getImportedFullyQualifiedName(className);
         if (fullyQualifiedName.isPresent()) {
             return this.importer.getSymbolTableOf(fullyQualifiedName.get());
         }
-        //else, see if implicit import works
-        return this.importer.tryImplicitImport(className);
+        // Fall back if its a implicit imports or direct class loading by FQN
+        var implicit = this.importer.tryImplicitImport(className);
+        if (implicit.isPresent()) return implicit;
+        return this.importer.getSymbolTableOf(className);
     }
 
     public boolean isImplicitImport(String className) {

@@ -81,8 +81,9 @@ public class JmmSymbolTableBuilder {
                 reports.add(newWarn(root, "Duplicate import declaration:" + fullyQualifiedPath));
                 continue;
             }
-            if (declaredClasses.containsKey(qualifiedPath) && declaredClasses.get(qualifiedPath).equals(fullyQualifiedPath)) {
-                reports.add(newError(root, "Invalid import declaration:" + fullyQualifiedPath));
+            if (declaredClasses.containsKey(qualifiedPath)) {
+                reports.add(newError(root, "Simple name '" + qualifiedPath + "' already imported as '" + declaredClasses.get(qualifiedPath) + "', cannot re-import as '" + fullyQualifiedPath + "'"));
+                continue;
             }
 
             if (importedClass.isEmpty()) {
