@@ -28,6 +28,8 @@ public class UndeclaredVariable extends AnalysisVisitor {
     private Void visitVarRefExpr(JmmNode varRefExpr, SymbolTable table) {
         var name = varRefExpr.get("name");
 
+        if (currentMethod == null) return null; // inside a field initializer, skip
+
         if (currentMethod.getParameter(name).isPresent())
             return null;
 

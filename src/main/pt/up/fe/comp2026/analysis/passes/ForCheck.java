@@ -53,9 +53,10 @@ public class ForCheck extends AnalysisVisitor {
         var value = forAssignExpr.getObject("value", JmmNode.class);
 
         try {
-            var targetType = TypeUtils.with(table).getExprType(target);
-            var valueType = TypeUtils.with(table).getExprType(value);
-            if (!targetType.equals(valueType)) {
+            var types = TypeUtils.with(table);
+            var targetType = types.getExprType(target);
+            var valueType = types.getExprType(value);
+            if (!types.isAssignableTo(valueType, targetType)) {
                 addReport(newError(forAssignExpr, "Assignment type mismatch: cannot assign " + valueType + " to " + targetType + "."));
             }
         } catch (UnsupportedOperationException e) {

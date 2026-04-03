@@ -55,8 +55,9 @@ public class ReturnCheck extends AnalysisVisitor {
         }
 
         try {
-            var exprType = TypeUtils.with(table).getExprType(children.get(0));
-            if (!exprType.equals(returnType)) {
+            var types = TypeUtils.with(table);
+            var exprType = types.getExprType(children.get(0));
+            if (!types.isAssignableTo(exprType, returnType)) {
                 addReport(newError(returnStmt, "Return type mismatch: expected " + returnType + " but got " + exprType + "."));
             }
         } catch (UnsupportedOperationException e) {

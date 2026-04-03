@@ -39,6 +39,8 @@ public class ConditionCheck extends AnalysisVisitor {
             }
         } catch (UnsupportedOperationException e) {
             // can't determine type yet, skip
+        } catch (RuntimeException e) {
+            addReport(newError(condition, e.getMessage()));
         }
 
         return null;
@@ -55,6 +57,8 @@ public class ConditionCheck extends AnalysisVisitor {
             }
         } catch (UnsupportedOperationException e) {
             // can't determine type yet, skip
+        } catch (RuntimeException e) {
+            addReport(newError(condition, e.getMessage()));
         }
 
         return null;
