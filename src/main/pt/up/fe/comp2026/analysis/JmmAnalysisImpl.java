@@ -91,7 +91,7 @@ public class JmmAnalysisImpl implements JmmAnalysis {
                         "Problem while executing analysis pass '" + analysisVisitor.getClass() + "'",
                         e)
                 );
-                System.out.println("Exception: " + reports);
+                return new JmmSemanticsResult(semanticsResult, reports);
             }
 
         }
