@@ -1,0 +1,15 @@
+package core.semantics.symboltable;
+
+class MethodWithLocals {
+    public int compute(int a, int b) {
+        int result;
+        boolean flag;
+        result = a + b;
+        return result;
+    }
+
+    public static void main(String[] args) {
+        int x;
+        x = 0;
+    }
+}

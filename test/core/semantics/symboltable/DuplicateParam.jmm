@@ -1,0 +1,7 @@
+package core.semantics.symboltable;
+
+class DuplicateParam {
+    public int broken(int a, int a) {
+        return a;
+    }
+}

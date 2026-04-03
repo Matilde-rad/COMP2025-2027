@@ -1,0 +1,56 @@
+package core.semantics.symboltable;
+
+import util.io;
+
+class ComplexProgram {
+    int[] data;
+    int size;
+    boolean sorted;
+
+    public int[] getData() {
+        return data;
+    }
+
+    public void setSize(int n) {
+        size = n;
+    }
+
+    public boolean isSorted() {
+        return sorted;
+    }
+
+    public int partition(int[] arr, int lo, int hi) {
+        int pivot;
+        int i;
+        int tmp;
+        pivot = arr[hi];
+        i = lo;
+        tmp = 0;
+        return i;
+    }
+
+    public boolean sort(int[] arr, int lo, int hi) {
+        int pivot;
+        if (lo < hi) {
+            pivot = this.partition(arr, lo, hi);
+            this.sort(arr, lo, pivot - 1);
+            this.sort(arr, pivot + 1, hi);
+        } else {
+        }
+        return true;
+    }
+
+    public static void main(String[] args) {
+        int[] arr;
+        int i;
+        ComplexProgram q;
+        arr = new int[10];
+        i = 0;
+        while (i < arr.length) {
+            arr[i] = i;
+            i = i + 1;
+        }
+        q = new ComplexProgram();
+        q.sort(arr, 0, arr.length - 1);
+    }
+}

@@ -4,18 +4,14 @@ import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.Visibility;
 import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
-import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
-import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmClassType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
-import pt.up.fe.comp.jmm.utils.Attributes;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
 import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
 import pt.up.fe.specs.util.SpecsCheck;
+
 
 import java.util.*;
 
@@ -26,6 +22,7 @@ public class JmmSymbolTableBuilder {
     private final JmmNode root;
     private final Importer importer;
     public String className;
+    private String fullyQualifiedName;
     private final List<Report> reports;
     private final List<String> imports;
     private final Map<String, String> declaredClasses;
@@ -51,6 +48,16 @@ public class JmmSymbolTableBuilder {
                 null);
     }
 
+    private static Report newWarn(JmmNode node, String message) {
+        return Report.newWarn(
+                Stage.SEMANTIC,
+                NodeUtils.getLine(node),
+                NodeUtils.getColumn(node),
+                message,
+                null);
+
+    }
+
     public static SymbolTableBuilderResult build(JmmNode root) {
         return new JmmSymbolTableBuilder(root).buildInternal();
     }
@@ -62,11 +69,45 @@ public class JmmSymbolTableBuilder {
         var packagePathList = packageDecl.getObjectAsList("path", String.class);
         var packagePath = String.join(".", packagePathList);
 
+        var importNodes =  root.getChildren(IMPORT_DECL);
+
+        for(var importNode : importNodes) {
+            var pathList = importNode.getObjectAsList("path", String.class);
+            var fullyQualifiedPath = String.join(".", pathList);
+            var qualifiedPath = pathList.getLast();
+            var importedClass = importer.tryClassOf(fullyQualifiedPath);
+
+            if (declaredClasses.containsValue(fullyQualifiedPath)) {
+                reports.add(newWarn(root, "Duplicate import declaration:" + fullyQualifiedPath));
+                continue;
+            }
+            if (declaredClasses.containsKey(qualifiedPath)) {
+                reports.add(newError(root, "Simple name '" + qualifiedPath + "' already imported as '" + declaredClasses.get(qualifiedPath) + "', cannot re-import as '" + fullyQualifiedPath + "'"));
+                continue;
+            }
+
+            if (importedClass.isEmpty()) {
+                reports.add(newError(root, "No class found for " + fullyQualifiedPath));
+            }
+            declaredClasses.put(qualifiedPath, fullyQualifiedPath);
+            imports.add(fullyQualifiedPath);
+        }
         var classDecl = root.getObject("classNode", JmmNode.class);
         SpecsCheck.checkArgument(CLASS_DECL.check(classDecl), () -> "Expected a class declaration: " + classDecl);
 
+
         this.className = classDecl.get("name");
-        var fullyQualifiedName = packagePath + "." + className;
+        this.fullyQualifiedName = packagePath + "." + className;
+
+        var superClassName = classDecl.hasAttribute(JmmAttributes.CLASS_DECL.SUPER_NAME) ? classDecl.get(JmmAttributes.CLASS_DECL.SUPER_NAME) : Object.class.getSimpleName();
+        var superFullyQualifiedName = declaredClasses.get(superClassName);
+
+        var implicitClass = importer.tryImplicitImport(superClassName);
+        if (implicitClass.isEmpty() && !declaredClasses.containsKey(superClassName)) {
+            reports.add(newError(root, "Class" + superClassName + " is not a declared class"));
+        } else if (superFullyQualifiedName == null && implicitClass.isPresent()) {
+            superFullyQualifiedName = implicitClass.get().getFullyQualifiedName();
+        }
 
         // Check if className is available
         if (declaredClasses.containsKey(className)) {
@@ -75,16 +116,22 @@ public class JmmSymbolTableBuilder {
         declaredClasses.put(className, fullyQualifiedName);
 
 
+        var fields = classDecl.getChildren(CLASS_MEMBER).stream()
+                .flatMap(cm -> cm.getChildren(FIELD_DECL).stream())
+                .map(fieldDecl -> new Symbol(TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
+                .toList();
+
         var methods = buildMethods(classDecl);
 
-        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, null, Collections.emptyList(), methods, importer);
+        var symbolTable = new JmmSymbolTable(imports, fullyQualifiedName, superFullyQualifiedName, fields, methods, importer);
 
         return new SymbolTableBuilderResult(symbolTable, reports);
     }
 
     private List<MethodSymbol> buildMethods(JmmNode classDecl) {
 
-        return classDecl.getChildren(METHOD_DECL).stream()
+        return classDecl.getChildren(CLASS_MEMBER).stream()
+                .flatMap(cm -> cm.getChildren(METHOD_DECL).stream())
                 .map(this::buildMethod)
                 .toList();
 
@@ -93,18 +140,39 @@ public class JmmSymbolTableBuilder {
     private MethodSymbol buildMethod(JmmNode method) {
         var methodName = method.get("name");
 
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming return type of method is always int, and always has a single int parameter, needs to be expanded");
-        var returnType = TypeUtils.intType();
+        var returnTypeNode = method.getObject("returnType", JmmNode.class);
+        var returnType = TypeUtils.convertType(returnTypeNode, imports, fullyQualifiedName);
 
-
-        var params = List.of(new Symbol(TypeUtils.intType(), method.getChildren(PARAM).getFirst().get(JmmAttributes.PARAM.NAME)));
-
-        System.out.println("[TODO] JmmSymbolTableBuilder.buildMethod(): Assuming all VarDecls are ints, needs to be expanded");
-        var locals = method.getChildren(VAR_DECL).stream()
-                .map(varDecl -> new Symbol(TypeUtils.intType(), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+        var params = method.getChildren(PARAM).stream()
+                .map(param -> new Symbol(TypeUtils.convertType(param.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), param.get(JmmAttributes.PARAM.NAME)))
                 .toList();
 
-        var visibility =  Visibility.PUBLIC;
+        var locals = method.getChildren(VAR_DECL).stream()
+                .map(varDecl -> new Symbol(TypeUtils.convertType(varDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), varDecl.get(JmmAttributes.VAR_DECL.NAME)))
+                .toList();
+
+        var seen = new HashSet<String>();
+        for (var param : params) {
+            if (!seen.add(param.name())) {
+                reports.add(newError(method, "Duplicate parameter name '" + param.name() + "' in method '" + methodName + "'"));
+            }
+        }
+        for (var local : locals) {
+            if (!seen.add(local.name())) {
+                reports.add(newError(method, "Duplicate local variable name '" + local.name() + "' in method '" + methodName + "'"));
+            }
+        }
+
+        Visibility visibility = Visibility.PACKAGE_PROTECTED;
+        if (method.hasAttribute(JmmAttributes.METHOD_DECL.VISIBILITY)) {
+            visibility = switch (method.get(JmmAttributes.METHOD_DECL.VISIBILITY)) {
+                case "public" -> Visibility.PUBLIC;
+                case "protected" -> Visibility.PROTECTED;
+                case "private" -> Visibility.PRIVATE;
+                default -> Visibility.PACKAGE_PROTECTED;
+            };
+        }
+
         var isStatic = method.getBoolean(JmmAttributes.METHOD_DECL.IS_STATIC, false);
         return new MethodSymbol(methodName, returnType, params, locals, isStatic, visibility);
     }
