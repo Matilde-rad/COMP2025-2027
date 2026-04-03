@@ -1,0 +1,9 @@
+package core.semantics.symboltable;
+
+class DuplicateLocal {
+    public int broken() {
+        int x;
+        int x;
+        return x;
+    }
+}

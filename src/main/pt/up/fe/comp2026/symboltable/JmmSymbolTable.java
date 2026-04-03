@@ -28,18 +28,12 @@ public class JmmSymbolTable extends AJmmSymbolTable {
                           String superQualifiedNameName, List<Symbol> fields,
                           List<MethodSymbol> methods,
                           Importer importer) {
-//                          Map<String, Type> returnTypes,
-//                          Map<String, List<Symbol>> params,
-//                          Map<String, List<Symbol>> locals) {
         super(importer);
         this.imports = imports;
         this.classQualifiedName = classQualifiedName;
         this.superQualifiedName = superQualifiedNameName;
         this.fields = fields.stream().collect(Collectors.toMap(Symbol::name, s -> s));
         this.methods = methods.stream().collect(Collectors.toMap(MethodSymbol::signature, m -> m));
-//        this.returnTypes = returnTypes;
-//        this.params = params;
-//        this.locals = locals;
         this.importNames = calcImportNames(imports);
         this.attrs = new HashMap<>();
     }
@@ -142,18 +136,19 @@ public class JmmSymbolTable extends AJmmSymbolTable {
     }
 
     public Optional<SymbolTable> getImportedSymbolTable(String className) {
-
-        if (!this.imports.contains(className)) {
-            //then it is already fully qualified name and it is imported
+        // if className is directly in the imports list it is already a FQN
+        if (this.imports.contains(className)) {
             return this.importer.getSymbolTableOf(className);
         }
-        //else, try to get fully qualified name
+        // className may be a simple name
         var fullyQualifiedName = this.getImportedFullyQualifiedName(className);
         if (fullyQualifiedName.isPresent()) {
             return this.importer.getSymbolTableOf(fullyQualifiedName.get());
         }
-        //else, see if implicit import works
-        return this.importer.tryImplicitImport(className);
+        // Fall back if its a implicit imports or direct class loading by FQN
+        var implicit = this.importer.tryImplicitImport(className);
+        if (implicit.isPresent()) return implicit;
+        return this.importer.getSymbolTableOf(className);
     }
 
     public boolean isImplicitImport(String className) {

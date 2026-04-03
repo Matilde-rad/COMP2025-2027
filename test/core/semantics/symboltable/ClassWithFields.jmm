@@ -1,0 +1,17 @@
+package core.semantics.symboltable;
+
+import util.io;
+
+class ClassWithFields {
+    int counter;
+    boolean enabled;
+    int[] scores;
+
+    public int getCounter() {
+        return counter;
+    }
+
+    public void setCounter(int val) {
+        counter = val;
+    }
+}
