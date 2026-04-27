@@ -1,6 +1,7 @@
 package pt.up.fe.comp2026.optimization;
 
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
+import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
@@ -61,7 +62,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(RETURN_STMT, this::visitReturn);
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
-//        setDefaultVisit(this::defaultVisit);
+        setDefaultVisit(this::defaultVisit);
     }
 
 
@@ -80,6 +81,20 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
 
+    private JmmType getVarType(String varName) {
+        var local = currentMethod.getLocalVariable(varName);
+        if (local.isPresent()) return local.get().type();
+
+        var param = currentMethod.getParameter(varName);
+        if (param.isPresent()) return param.get().type();
+
+        return table.getFields().stream()
+                .filter(f -> f.name().equals(varName))
+                .map(Symbol::type)
+                .findFirst()
+                .orElseThrow();
+    }
+
     private String visitAssignStmt(JmmNode node, Void unused) {
         // TODO: Several hard-coded things, should be rewritten
 
@@ -88,7 +103,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         // code to compute self
         // statement has type of lhs
         var varName = node.get(JmmAttributes.ASSIGN_STMT.VAR);
-        JmmType thisType = TypeUtils.intType();
+        JmmType thisType = getVarType(varName);
         String typeString = ollirTypes.toOllirType(thisType);
         var varCode = ollirTypes.sanitizeId(varName) + typeString;
 
@@ -114,8 +129,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitReturn(JmmNode node, Void unused) {
 
-        System.out.println("[TODO] OllirGeneratorVisitor.visitReturn(): Assuming always returns an integer expression, needs to be expanded");
-        JmmType retType = TypeUtils.intType();
+        JmmType retType = currentMethod.returnType();
         var expr = exprVisitor.visit(node.getChild(0));
 
 
@@ -154,9 +168,10 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(name);
 
         // params
-        // TODO: Hardcoded for a single parameter, needs to be expanded
-        var paramsCode = visit(node.getChild(1));
-        code.append("(" + paramsCode + ")");
+        var paramsCode = node.getChildren(PARAM).stream()
+                .map(this::visit)
+                .collect(Collectors.joining(", "));
+        code.append("(").append(paramsCode).append(")");
 
         // type
         var retType = ollirTypes.toOllirType(currentMethod.returnType());//table.getReturnType(node.get("name")));
@@ -168,6 +183,10 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
             // rest of its children stmts
             var stmtsCode = stmts.stream().map(this::visit).collect(Collectors.joining("\n   ", "   ", ""));
             code.append(stmtsCode);
+        }
+
+        if (currentMethod.returnType() == JmmPrimitiveType.VOID) {
+            code.append("   ret.V;\n");
         }
 
         code.append(R_BRACKET);
@@ -185,17 +204,26 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(NL);
         code.append(table.getClassName());
 
+        var superClass = table.getSuper();
+        if (superClass != null && !superClass.isEmpty()) {
+            code.append(" extends ").append(superClass);
+        }
+
         code.append(L_BRACKET);
         code.append(NL);
-        code.append(NL);
 
+        for (var field : table.getFields()) {
+            code.append(".field public ").append(field.name()).append(ollirTypes.toOllirType(field.type())).append(END_STMT);
+        }
+        code.append(NL);
 
         code.append(buildConstructor());
         code.append(NL);
 
-        for (var child : node.getChildren(METHOD_DECL)) {
-            var result = visit(child);
-            code.append(result);
+        for (var member : node.getChildren(CLASS_MEMBER)) {
+            if (!member.getChildren(METHOD_DECL).isEmpty()) {
+                code.append(visit(member.getChild(0)));
+            }
         }
 
         code.append(R_BRACKET);
