@@ -232,11 +232,16 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String buildConstructor() {
+        var superClass = table.getSuper();
+        if (superClass == null || superClass.isBlank()) {
+            superClass = "java.lang.Object";
+        }
+
         return """
-                .construct %s().V {
-                    invokespecial(this, "<init>").V;
+                .construct "<init>"().V {
+                    invokespecial(this.%s, "<init>" "%s").V;
                 }
-                """.formatted(table.getClassName());
+                """.formatted(superClass, superClass);
     }
 
     private String visitProgram(JmmNode node, Void unused) {
