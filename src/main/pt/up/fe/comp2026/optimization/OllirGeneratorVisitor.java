@@ -210,10 +210,16 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private String visitReturn(JmmNode node, Void unused) {
 
         JmmType retType = currentMethod.returnType();
-        var expr = exprVisitor.visit(node.getChild(0));
-
 
         StringBuilder code = new StringBuilder();
+
+        if (node.getNumChildren() == 0) {
+            code.append("ret.V");
+            code.append(END_STMT);
+            return code.toString();
+        }
+
+        var expr = exprVisitor.visit(node.getChild(0));
 
         code.append(expr.getComputation());
         code.append("ret");
