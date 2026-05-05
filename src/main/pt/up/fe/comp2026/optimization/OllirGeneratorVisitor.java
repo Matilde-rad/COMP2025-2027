@@ -8,12 +8,8 @@ import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmArrayType;
 import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
 import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
-import pt.up.fe.comp.jmm.utils.Attributes;
-import pt.up.fe.comp2026.ast.AccessType;
 import pt.up.fe.comp2026.ast.NodeUtils;
 import pt.up.fe.comp2026.ast.TypeUtils;
-import pt.up.fe.comp2026.jmm.ast.JmmAttributes;
-import pt.up.fe.specs.util.utilities.StringLines;
 
 import java.util.stream.Collectors;
 
@@ -101,35 +97,38 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String visitAssignStmt(JmmNode node, Void unused) {
-        // TODO: Several hard-coded things, should be rewritten
-
-        var rhs = exprVisitor.visit(node.getChild(0));
-
-        // code to compute self
-        // statement has type of lhs
-        var varName = node.get(JmmAttributes.ASSIGN_STMT.VAR);
-        JmmType thisType = getVarType(varName);
-        String typeString = ollirTypes.toOllirType(thisType);
-        var varCode = ollirTypes.sanitizeId(varName) + typeString;
-
+        var lhsNode = node.getChild(0);
+        var rhs = exprVisitor.visit(node.getChild(1));
 
         var code = new StringBuilder();
-
-        // code to compute the children
         code.append(rhs.getComputation());
 
-        code.append(varCode);
-        code.append(SPACE);
-
-        code.append(ASSIGN);
-        code.append(typeString);
-        code.append(SPACE);
-
-        code.append(rhs.getCode());
-
-        code.append(END_STMT);
+        // Field assignment → putfield
+        if (VAR_REF_EXPR.check(lhsNode) && isFieldVar(lhsNode.get("name"))) {
+            String fieldName = lhsNode.get("name");
+            JmmType fieldType = types.getExprType(lhsNode);
+            String typeString = ollirTypes.toOllirType(fieldType);
+            code.append("putfield(this.").append(table.getClassName())
+                    .append(", ").append(ollirTypes.sanitizeId(fieldName)).append(typeString)
+                    .append(", ").append(rhs.getCode())
+                    .append(").V").append(END_STMT);
+        } else {
+            // Local variable or parameter assignment
+            String varName = lhsNode.get("name");
+            JmmType varType = getVarType(varName);
+            String typeString = ollirTypes.toOllirType(varType);
+            code.append(ollirTypes.sanitizeId(varName)).append(typeString)
+                    .append(SPACE).append(ASSIGN).append(typeString).append(SPACE)
+                    .append(rhs.getCode()).append(END_STMT);
+        }
 
         return code.toString();
+    }
+
+    private boolean isFieldVar(String varName) {
+        return currentMethod.getLocalVariable(varName).isEmpty()
+                && currentMethod.getParameter(varName).isEmpty()
+                && table.getFields().stream().anyMatch(f -> f.name().equals(varName));
     }
 
     private String visitReturn(JmmNode node, Void unused) {
@@ -155,6 +154,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     private String visitMethodDecl(JmmNode node, Void unused) {
 
         currentMethod = table.getMethod(TypeUtils.with(table).getMethodDeclSignature(node)).orElseThrow();
+        exprVisitor.setCurrentMethod(currentMethod);
 
         StringBuilder code = new StringBuilder(".method ");
 
@@ -198,6 +198,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(NL);
 
         currentMethod = null;
+        exprVisitor.setCurrentMethod(null);
 
         return code.toString();
     }
