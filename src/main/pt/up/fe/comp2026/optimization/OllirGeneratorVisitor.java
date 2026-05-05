@@ -65,6 +65,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(ASSIGN_STMT, this::visitAssignStmt);
         addVisit(IF_ELSE_STMT, this::visitIfElseStmt);
         addVisit(IF_STMT, this::visitIfStmt);
+        addVisit(WHILE_STMT, this::visitWhileStmt);
         addVisit(BLOCK_STMT, this::visitBlockStmt);
         setDefaultVisit(this::defaultVisit);
     }
@@ -180,6 +181,27 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append("goto ").append(endLabel).append(END_STMT);
         code.append(thenLabel).append(":\n");
         code.append(emitStmt(thenStmt));
+        code.append(endLabel).append(":\n");
+
+        return code.toString();
+    }
+
+    private String visitWhileStmt(JmmNode node, Void unused) {
+        var condStmt = exprVisitor.visit(node.getChild(0));
+        var bodyStmt = node.getChild(1);
+
+        String condLabel = ollirTypes.nextTemp("whileCond");
+        String bodyLabel = ollirTypes.nextTemp("whileBody");
+        String endLabel = ollirTypes.nextTemp("whileEnd");
+
+        StringBuilder code = new StringBuilder();
+        code.append(condLabel).append(":\n");
+        code.append(condStmt.getComputation());
+        code.append("if (").append(condStmt.getCode()).append(") goto ").append(bodyLabel).append(END_STMT);
+        code.append("goto ").append(endLabel).append(END_STMT);
+        code.append(bodyLabel).append(":\n");
+        code.append(emitStmt(bodyStmt));
+        code.append("goto ").append(condLabel).append(END_STMT);
         code.append(endLabel).append(":\n");
 
         return code.toString();
