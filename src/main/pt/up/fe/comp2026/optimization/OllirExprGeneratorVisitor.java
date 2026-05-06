@@ -3,6 +3,7 @@ package pt.up.fe.comp2026.optimization;
 import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.SymbolTable;
 import pt.up.fe.comp.jmm.analysis.table.type.JmmType;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
 import pt.up.fe.comp.jmm.ast.AJmmVisitor;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp2026.ast.TypeUtils;
@@ -48,6 +49,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(NEW_OBJECT_EXPR, this::visitNewObjectExpr);
         addVisit(NEW_INT_ARRAY_EXPR, this::visitNewIntArrayExpr);
         addVisit(ARRAY_ACCESS_EXPR, this::visitArrayAccessExpr);
+        addVisit(LENGTH_EXPR, this::visitLengthExpr);
+        addVisit(CALL_EXPR, this::visitCallExpr);
     }
 
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
@@ -223,6 +226,52 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(indexExpr.getCode()).append("]")
                 .append(elemOllirType)
                 .append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitLengthExpr(JmmNode node, Void unused) {
+        var targetExpr = visit(node.getChild(0));
+
+        String temp = ollirTypes.nextTemp() + ".i32";
+        StringBuilder computation = new StringBuilder();
+        computation.append(targetExpr.getComputation());
+        computation.append(temp).append(SPACE).append(ASSIGN).append(".i32").append(SPACE)
+                .append("arraylength(").append(targetExpr.getCode()).append(").i32")
+                .append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitCallExpr(JmmNode node, Void unused) {
+        var callerExpr = visit(node.getChild(0));
+        var methodName = node.get("name");
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(callerExpr.getComputation());
+
+        StringBuilder invokeCode = new StringBuilder();
+        invokeCode.append("invokevirtual(").append(callerExpr.getCode())
+                .append(", \"").append(methodName).append("\"");
+
+        for (int i = 1; i < node.getNumChildren(); i++) {
+            var argExpr = visit(node.getChild(i));
+            computation.append(argExpr.getComputation());
+            invokeCode.append(", ").append(argExpr.getCode());
+        }
+
+        JmmType retType = types.getExprType(node);
+        String retOllirType = ollirTypes.toOllirType(retType);
+        invokeCode.append(")").append(retOllirType);
+
+        if (retType.equals(JmmPrimitiveType.VOID)) {
+            computation.append(invokeCode).append(END_STMT);
+            return new OllirExprResult("", computation);
+        }
+
+        String temp = ollirTypes.nextTemp() + retOllirType;
+        computation.append(temp).append(SPACE).append(ASSIGN).append(retOllirType).append(SPACE)
+                .append(invokeCode).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
     }
