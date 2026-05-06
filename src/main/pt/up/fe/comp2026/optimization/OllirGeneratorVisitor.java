@@ -106,6 +106,27 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         var rhs = exprVisitor.visit(node.getChild(1));
 
         var code = new StringBuilder();
+
+        // Array element assignment
+        if (ARRAY_ACCESS_EXPR.check(lhsNode)) {
+            var arrayExpr = exprVisitor.visit(lhsNode.getChild(0));
+            var indexExpr = exprVisitor.visit(lhsNode.getChild(1));
+
+            code.append(arrayExpr.getComputation());
+            code.append(indexExpr.getComputation());
+            code.append(rhs.getComputation());
+
+            String targetType = ollirTypes.toOllirType(types.getExprType(lhsNode));
+            String arrayBase = toArrayBase(arrayExpr.getCode());
+
+            code.append(arrayBase).append("[")
+                    .append(indexExpr.getCode()).append("]")
+                    .append(targetType)
+                    .append(SPACE).append(ASSIGN).append(targetType).append(SPACE)
+                    .append(rhs.getCode()).append(END_STMT);
+            return code.toString();
+        }
+
         code.append(rhs.getComputation());
 
         // Field assignment → putfield
@@ -128,6 +149,15 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         }
 
         return code.toString();
+    }
+
+    private String toArrayBase(String code) {
+        int arrayTypeIndex = code.lastIndexOf(".array");
+        if (arrayTypeIndex < 0) {
+            return code;
+        }
+
+        return code.substring(0, arrayTypeIndex);
     }
 
     private String visitBlockStmt(JmmNode node, Void unused) {
