@@ -46,6 +46,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(THIS_EXPR, this::visitThisExpr);
         addVisit(PARENTHESIS_EXPR, this::visitParenthesis);
         addVisit(NEW_OBJECT_EXPR, this::visitNewObjectExpr);
+        addVisit(NEW_INT_ARRAY_EXPR, this::visitNewIntArrayExpr);
+        addVisit(ARRAY_ACCESS_EXPR, this::visitArrayAccessExpr);
     }
 
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
@@ -180,6 +182,58 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(END_STMT);
 
         return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitNewIntArrayExpr(JmmNode node, Void unused) {
+        var sizeDim = node.getChildren().stream()
+                .filter(SIZED_DIMENSION::check)
+                .findFirst()
+                .orElseThrow(() -> new RuntimeException("Expected at least one sized dimension in new int array."));
+
+        var sizeExpr = visit(sizeDim.getChild(0));
+
+        JmmType arrayType = types.getExprType(node);
+        String ollirType = ollirTypes.toOllirType(arrayType);
+        String temp = ollirTypes.nextTemp() + ollirType;
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(sizeExpr.getComputation());
+        computation.append(temp).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
+                .append("new(array, ").append(sizeExpr.getCode()).append(")")
+                .append(ollirType).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitArrayAccessExpr(JmmNode node, Void unused) {
+        var arrayExpr = visit(node.getChild(0));
+        var indexExpr = visit(node.getChild(1));
+
+        JmmType elemType = types.getExprType(node);
+        String elemOllirType = ollirTypes.toOllirType(elemType);
+
+        String temp = ollirTypes.nextTemp() + elemOllirType;
+        String arrayBase = toArrayBase(arrayExpr.getCode());
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(arrayExpr.getComputation());
+        computation.append(indexExpr.getComputation());
+        computation.append(temp).append(SPACE).append(ASSIGN).append(elemOllirType).append(SPACE)
+                .append(arrayBase).append("[")
+                .append(indexExpr.getCode()).append("]")
+                .append(elemOllirType)
+                .append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private String toArrayBase(String code) {
+        int arrayTypeIndex = code.lastIndexOf(".array");
+        if (arrayTypeIndex < 0) {
+            return code;
+        }
+
+        return code.substring(0, arrayTypeIndex);
     }
 
 }
