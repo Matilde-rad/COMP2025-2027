@@ -15,11 +15,19 @@ public class RegAllocConfig {
     }
 
     public static RegAllocConfig from(Map<String, String> config) {
-        int n = Integer.parseInt(config.getOrDefault("registerAllocation", "-1"));
+        String input = config.getOrDefault("registerAllocation", "-1");
+        int n;
+        try{
+            n = Integer.parseInt(input);
+        }
+        catch (NumberFormatException e){
+            throw new RuntimeException("-r must be an integer, got '" + input + '"');
+
+        }
+        if (n < -1) throw new RuntimeException("-r must be >= -1" + n);
 
         if (n == -1) return new RegAllocConfig(Mode.OFF, 0);
         if (n == 0)  return new RegAllocConfig(Mode.MINIMIZE, 0);
-
         return new RegAllocConfig(Mode.CAPPED, n);
     }
 
