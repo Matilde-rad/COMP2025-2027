@@ -59,12 +59,18 @@ public class OptUtils {
     }
 
     public String toOllirType(JmmType type) {
-            return "." + toPrimitiveOllirType((JmmPrimitiveType) type);
+        if (type instanceof JmmArrayType arrayType) return ".array" + toOllirType(arrayType.itemType());
+        if (type instanceof JmmClassType classType) return "." + classType.name();
+        if (type instanceof JmmPrimitiveType primitive) return "." + toPrimitiveOllirType(primitive);
+        throw new RuntimeException("Unknown JmmType: " + type);
     }
 
     private String toPrimitiveOllirType(JmmPrimitiveType type) {
-        System.out.println("[TODO] OptUtils.toPrimitiveOllirType(): Assumes it is always int, needs to be expanded");
-        return "i32";
+        return switch (type) {
+            case BOOLEAN -> "bool";
+            case VOID -> "V";
+            default -> "i32";
+        };
     }
 
     public String sanitizeId(String id) {
