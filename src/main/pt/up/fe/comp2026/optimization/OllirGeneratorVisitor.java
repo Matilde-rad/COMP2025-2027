@@ -349,7 +349,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         }
         code.append(NL);
 
-        code.append(buildConstructor());
+        code.append(buildConstructor(node));
         code.append(NL);
 
         for (var member : node.getChildren(CLASS_MEMBER)) {
@@ -363,17 +363,53 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         return code.toString();
     }
 
-    private String buildConstructor() {
+    private String buildConstructor(JmmNode classDeclNode) {
         var superClass = table.getSuper();
         if (superClass == null || superClass.isBlank()) {
             superClass = "java.lang.Object";
         }
 
-        return """
-                .construct "<init>"().V {
-                    invokespecial(this.%s, "<init>" "%s").V;
+        var code = new StringBuilder();
+        code.append(".construct \"<init>\"().V {\n");
+        code.append("    invokespecial(this.").append(superClass)
+                .append(", \"<init>\" \"").append(superClass).append("\").V;\n");
+        code.append(buildFieldInitializersInConstructor(classDeclNode));
+        code.append("}\n");
+        return code.toString();
+    }
+
+    private String buildFieldInitializersInConstructor(JmmNode classDeclNode) {
+        var code = new StringBuilder();
+
+        for (var classMember : classDeclNode.getChildren(CLASS_MEMBER)) {
+            for (var fieldDecl : classMember.getChildren(FIELD_DECL)) {
+                if (fieldDecl.getNumChildren() < 2) {
+                    continue;
                 }
-                """.formatted(superClass, superClass);
+
+                var fieldName = ollirTypes.sanitizeId(fieldDecl.get("name"));
+                var fieldType = ollirTypes.toOllirType(fieldDecl.getObject("typeNode", JmmNode.class));
+                var initializerExpr = fieldDecl.getChild(1);
+                var initExprResult = exprVisitor.visit(initializerExpr);
+
+                for (var line : initExprResult.getComputation().split("\n")) {
+                    if (!line.isBlank()) {
+                        code.append("    ").append(line).append("\n");
+                    }
+                }
+
+                code.append("    putfield(this.")
+                        .append(table.getClassName())
+                        .append(", ")
+                        .append(fieldName).append(fieldType)
+                        .append(", ")
+                        .append(initExprResult.getCode())
+                        .append(").V")
+                        .append(END_STMT);
+            }
+        }
+
+        return code.toString();
     }
 
     private String visitProgram(JmmNode node, Void unused) {
