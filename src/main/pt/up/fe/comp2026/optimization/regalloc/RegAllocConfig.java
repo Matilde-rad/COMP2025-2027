@@ -21,10 +21,10 @@ public class RegAllocConfig {
             n = Integer.parseInt(input);
         }
         catch (NumberFormatException e){
-            throw new RuntimeException("-r must be an integer, got '" + input + '"');
+            throw new RuntimeException("-r must be an integer, got '" + input + "'");
 
         }
-        if (n < -1) throw new RuntimeException("-r must be >= -1" + n);
+        if (n < -1) throw new RuntimeException("-r must be >= -1, got '" + n + "'");
 
         if (n == -1) return new RegAllocConfig(Mode.OFF, 0);
         if (n == 0)  return new RegAllocConfig(Mode.MINIMIZE, 0);
