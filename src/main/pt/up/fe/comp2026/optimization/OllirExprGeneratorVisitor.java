@@ -244,14 +244,18 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private OllirExprResult visitCallExpr(JmmNode node, Void unused) {
-        var callerExpr = visit(node.getChild(0));
+        var callerNode = node.getChild(0);
+        var callerExpr = visit(callerNode);
         var methodName = node.get("name");
 
         StringBuilder computation = new StringBuilder();
         computation.append(callerExpr.getComputation());
 
         StringBuilder invokeCode = new StringBuilder();
-        invokeCode.append("invokevirtual(").append(callerExpr.getCode())
+        boolean isStaticCall = isStaticCallTarget(callerNode);
+        String invokeName = isStaticCall ? "invokestatic" : "invokevirtual";
+        String callerCode = isStaticCall ? getStaticCallTargetName(callerNode) : callerExpr.getCode();
+        invokeCode.append(invokeName).append("(").append(callerCode)
                 .append(", \"").append(methodName).append("\"");
 
         for (int i = 1; i < node.getNumChildren(); i++) {
@@ -274,6 +278,42 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(invokeCode).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
+    }
+
+    private boolean isStaticCallTarget(JmmNode callerNode) {
+        if (PARENTHESIS_EXPR.check(callerNode)) {
+            return isStaticCallTarget(callerNode.getChild(0));
+        }
+
+        if (!VAR_REF_EXPR.check(callerNode)) {
+            return false;
+        }
+
+        String name = callerNode.get("name");
+        if (currentMethod != null) {
+            if (currentMethod.getLocalVariable(name).isPresent()) return false;
+            if (currentMethod.getParameter(name).isPresent()) return false;
+        }
+
+        if (table.getFields().stream().anyMatch(f -> f.name().equals(name))) {
+            return false;
+        }
+
+        return name.equals(table.getClassName())
+                || table.getImportedFullyQualifiedName(name).isPresent()
+                || table.getFullyQualifiedName().equals(name);
+    }
+
+    private String getStaticCallTargetName(JmmNode callerNode) {
+        if (PARENTHESIS_EXPR.check(callerNode)) {
+            return getStaticCallTargetName(callerNode.getChild(0));
+        }
+
+        if (!VAR_REF_EXPR.check(callerNode)) {
+            return visit(callerNode).getCode();
+        }
+
+        return ollirTypes.sanitizeId(callerNode.get("name"));
     }
 
     private String toArrayBase(String code) {
