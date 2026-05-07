@@ -3,7 +3,7 @@ package pt.up.fe.comp2026.optimization;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
-
+import pt.up.fe.comp2026.ConfigOptions;
 
 import java.util.Collections;
 
@@ -38,7 +38,12 @@ public class JmmOptimizationImpl implements JmmOptimization {
             System.out.println(ollirResult.getOllirCode());
         }
 
-        //TODO: Do your OLLIR-based optimizations here
+        int r = ConfigOptions.getRegisterAllocation(ollirResult.config());
+        if (r != -1) {
+            var classUnit = ollirResult.getOllirClass();
+            classUnit.buildVarTables();
+            classUnit.buildCFGs();
+        }
 
         return ollirResult;
     }
