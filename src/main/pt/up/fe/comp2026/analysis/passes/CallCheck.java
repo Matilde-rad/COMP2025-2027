@@ -189,6 +189,8 @@ public class CallCheck extends AnalysisVisitor {
     private boolean typesCompatible(JmmType argType, JmmType paramType) {
         if (argType.equals(paramType)) return true;
 
+        if (TypeUtils.with(jmmTable).isAssignableTo(argType, paramType)) return true;
+
         if (argType instanceof JmmClassType argClass && paramType instanceof JmmClassType paramClass) {
             return argClass.name().equals(paramClass.name());
         }
