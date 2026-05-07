@@ -37,6 +37,16 @@ public class Launcher {
         System.out.println(parserResult.rootNode().toTree());
 
 
+        // Semantic Analysis stage
+        JmmAnalysisImpl sema = new JmmAnalysisImpl();
+        JmmSemanticsResult semanticsResult = sema.semanticAnalysis(parserResult);
+        semanticsResult.throwIfErrors();
+
+        // Optimization stage
+        JmmOptimizationImpl ollirGen = new JmmOptimizationImpl();
+        OllirResult ollirResult = ollirGen.toOllir(semanticsResult);
+        ollirResult.throwIfErrors();
+        ollirResult = ollirGen.transformOllir(ollirResult);
 
 //        // Semantic Analysis stage
 //        JmmAnalysisImpl sema = new JmmAnalysisImpl();
