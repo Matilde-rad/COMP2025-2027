@@ -56,6 +56,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(IMPORT_DECL, this::visitImportDecl);
         addVisit(CLASS_DECL, this::visitClass);
         addVisit(VAR_DECL, this::simpleVarDecl);
+        addVisit(FIELD_DECL, this::visitFieldDecl);
         addVisit(PARAM, this::visitParam);
         addVisit(METHOD_DECL, this::visitMethodDecl);
         addVisit(RETURN_STMT, this::visitReturn);
@@ -75,6 +76,12 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
 
     private String visitParam(JmmNode varDecl, Void unused) {
         return ollirTypes.sanitizeId(varDecl.get("name")) + ollirTypes.toOllirType(varDecl.getObject("typeNode", JmmNode.class));
+    }
+
+    private String visitFieldDecl(JmmNode fieldDecl, Void unused) {
+        var fieldName = ollirTypes.sanitizeId(fieldDecl.get("name"));
+        var fieldType = ollirTypes.toOllirType(fieldDecl.getObject("typeNode", JmmNode.class));
+        return ".field " + fieldName + fieldType + END_STMT;
     }
 
 
@@ -335,11 +342,10 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(L_BRACKET);
         code.append(NL);
 
-        for (var field : table.getFields()) {
-            code.append(".field public ")
-                    .append(ollirTypes.sanitizeId(field.name()))
-                    .append(ollirTypes.toOllirType(field.type()))
-                    .append(END_STMT);
+        for (var member : node.getChildren(CLASS_MEMBER)) {
+            for (var fieldDecl : member.getChildren(FIELD_DECL)) {
+                code.append(visit(fieldDecl));
+            }
         }
         code.append(NL);
 
@@ -347,8 +353,8 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(NL);
 
         for (var member : node.getChildren(CLASS_MEMBER)) {
-            if (!member.getChildren(METHOD_DECL).isEmpty()) {
-                code.append(visit(member.getChild(0)));
+            for (var methodDecl : member.getChildren(METHOD_DECL)) {
+                code.append(visit(methodDecl));
             }
         }
 
