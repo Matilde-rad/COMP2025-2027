@@ -92,6 +92,7 @@ public class TypeUtils {
             case VAR_REF_EXPR -> getVarExprType(expr);
             case THIS_EXPR -> JmmClassType.ofInstance(table.getFullyQualifiedName(), false);
             case CALL_EXPR -> getCallExprType(expr);
+            case IMPLICIT_CALL_EXPR -> getImplicitCallExprType(expr);
             case NEW_OBJECT_EXPR -> getNewObjectExprType(expr);
             case FIELD_ACCESS_EXPR -> getFieldAccessExprType(expr);
             case NEW_INT_ARRAY_EXPR -> getNewIntArrayExprType(expr);
@@ -284,6 +285,24 @@ public class TypeUtils {
         }
 
         throw new UnsupportedOperationException("Cannot resolve return type of method '" + methodName + "'");
+    }
+
+    private JmmType getImplicitCallExprType(JmmNode implicitCallExpr) {
+        var methodName = implicitCallExpr.get("name");
+
+        var methods = table.getMethods(methodName);
+        if (!methods.isEmpty()) return methods.getFirst().returnType();
+
+        var superFQN = table.getSuperFullyQualifiedName();
+        if (superFQN != null) {
+            var superTable = table.getImportedSymbolTable(superFQN);
+            if (superTable.isPresent()) {
+                var superMethods = superTable.get().getMethods(methodName);
+                if (!superMethods.isEmpty()) return superMethods.getFirst().returnType();
+            }
+        }
+
+        throw new UnsupportedOperationException("Cannot resolve return type of implicit method '" + methodName + "'");
     }
 
     // Checks if rhsType can be assigned to lhsType, including subclass compatibility
