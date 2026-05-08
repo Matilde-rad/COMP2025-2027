@@ -13,7 +13,6 @@ import pt.up.fe.comp2026.optimization.regalloc.RegAllocConfig;
 
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -61,22 +60,15 @@ public class JmmOptimizationImpl implements JmmOptimization {
             Map<String, Integer> coloring;
             if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
                 coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
-            } else { // CAPPED
-                // -r=N is the total register budget (including this+params).
-                // Locals get N - firstSlot slots; if that's negative the
-                // budget can't even fit the reserved registers.
-                int localsBudget = cfg.budget() - firstSlot;
-                Optional<Map<String, Integer>> attempt = (localsBudget >= 0)
-                        ? GraphColoring.tryColor(graph, localsBudget, firstSlot)
-                        : Optional.empty();
+            } else { // CAPPED: -r=N is k for local variable coloring.
+                var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
                 if (attempt.isEmpty()) {
-                    int minTotal = firstSlot
-                            + GraphColoring.findMinimumK(graph, firstSlot).k();
+                    int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
                     ollirResult.reports().add(Report.newError(
                             Stage.LLIR_OPTIMIZATION, -1, -1,
                             "Method '" + method.getMethodName()
                                     + "' cannot be allocated with -r=" + cfg.budget()
-                                    + "; minimum required is " + minTotal,
+                                    + "; minimum required is " + minK,
                             null));
                     ollirResult.throwIfErrors();
                     return ollirResult; // unreachable
