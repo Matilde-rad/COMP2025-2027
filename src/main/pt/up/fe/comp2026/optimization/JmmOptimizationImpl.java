@@ -4,6 +4,7 @@ import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp2026.ConfigOptions;
+import pt.up.fe.comp2026.optimization.regalloc.GraphColoring;
 import pt.up.fe.comp2026.optimization.regalloc.InterferenceGraph;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessAnalysis;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessResult;
@@ -54,6 +55,21 @@ public class JmmOptimizationImpl implements JmmOptimization {
                 //for manually checking
                 //  System.out.println(liveness.dump());
                 //System.out.println(graph.dump());
+
+             
+                int firstSlot = GraphColoring.firstFreeSlot(method);
+
+                // hardcoded right now but will be replaced when we actually wire in issue 10
+                int k = 4;
+                var coloring = GraphColoring.tryColor(graph, k, firstSlot);
+                if (coloring.isPresent()) {
+                    System.out.println("Coloring " + method.getMethodName()
+                            + " (k=" + k + ", firstSlot=" + firstSlot + "): "
+                            + new java.util.TreeMap<>(coloring.get()));
+                } else {
+                    System.out.println("Uncolorable " + method.getMethodName()
+                            + " with k=" + k);
+                }
             }
         }
 
