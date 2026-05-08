@@ -4,6 +4,7 @@ import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp2026.ConfigOptions;
+import pt.up.fe.comp2026.optimization.regalloc.InterferenceGraph;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessAnalysis;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessResult;
 
@@ -48,10 +49,11 @@ public class JmmOptimizationImpl implements JmmOptimization {
 
             for (var method : classUnit.getMethods()) {
                 LivenessResult liveness = LivenessAnalysis.run(method);
-                
+                InterferenceGraph graph = InterferenceGraph.build(liveness);
+
                 //for manually checking
-                  //  System.out.println(liveness.dump());
-                // interference graph, to be completed here for issue 9 and the rest
+                //  System.out.println(liveness.dump());
+                //System.out.println(graph.dump());
             }
         }
 
