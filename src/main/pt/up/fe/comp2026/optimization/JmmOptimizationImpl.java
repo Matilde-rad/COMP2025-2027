@@ -3,9 +3,11 @@ package pt.up.fe.comp2026.optimization;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
+import pt.up.fe.comp.jmm.report.ReportType;
 
-
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -25,9 +27,12 @@ public class JmmOptimizationImpl implements JmmOptimization {
 
     @Override
     public JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult) {
-
-        //TODO: Do your AST-based optimizations here
-        return semanticsResult;
+        // Apply AST transformations: for-loop to while-loop conversion
+        var transformer = new ForToWhileAstTransform();
+        var transformedRoot = transformer.transform(semanticsResult.getRootNode());
+        
+        // Create new JmmNode, SymbolTable, reports but preserve existing configuration
+        return new JmmSemanticsResult(transformedRoot, semanticsResult.getSymbolTable(), semanticsResult.reports(), semanticsResult.config());
     }
 
     @Override

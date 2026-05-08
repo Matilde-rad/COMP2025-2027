@@ -59,12 +59,38 @@ public class OptUtils {
     }
 
     public String toOllirType(JmmType type) {
-            return "." + toPrimitiveOllirType((JmmPrimitiveType) type);
+        if (type instanceof JmmArrayType arrType) {
+            // Array types: get base type, then prepend "array." for each dimension
+            String baseType = toOllirType(arrType.itemType());
+            // Prepend "array." for each dimension
+            StringBuilder result = new StringBuilder(baseType);
+            for (int d = 0; d < arrType.dimension(); d++) {
+                result.insert(1, "array.");  // Insert after the leading dot
+            }
+            return result.toString();
+        }
+        
+        if (type instanceof JmmClassType classType) {
+            // Class types: return .ClassName
+            return "." + classType.name();
+        }
+        
+        // Primitive types
+        return "." + toPrimitiveOllirType((JmmPrimitiveType) type);
     }
 
     private String toPrimitiveOllirType(JmmPrimitiveType type) {
-        System.out.println("[TODO] OptUtils.toPrimitiveOllirType(): Assumes it is always int, needs to be expanded");
-        return "i32";
+        if (type == null) return "V";
+        switch (type) {
+            case INT:
+                return "i32";
+            case BOOLEAN:
+                return "bool";
+            case VOID:
+                return "V";
+            default:
+                return "i32";
+        }
     }
 
     public String sanitizeId(String id) {

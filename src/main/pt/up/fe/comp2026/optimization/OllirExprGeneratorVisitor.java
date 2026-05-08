@@ -40,6 +40,18 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(VAR_REF_EXPR, this::visitVarRef);
         addVisit(BINARY_EXPR, this::visitBinExpr);
         addVisit(INTEGER_LITERAL, this::visitInteger);
+        addVisit(PARENTHESIS_EXPR, this::visitParenthesis);
+        addVisit(EXPR, this::visitExpr);
+    }
+
+    private OllirExprResult visitParenthesis(JmmNode node, Void unused) {
+        if (!node.getChildren().isEmpty()) return visit(node.getChild(0));
+        return new OllirExprResult("");
+    }
+
+    private OllirExprResult visitExpr(JmmNode node, Void unused) {
+        if (!node.getChildren().isEmpty()) return visit(node.getChild(0));
+        return new OllirExprResult("");
     }
 
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
