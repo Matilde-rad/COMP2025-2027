@@ -67,18 +67,131 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
     private OllirExprResult visitUnaryExpr(JmmNode node, Void unused) {
         var op = node.get("op");
-        var operand = visit(node.getChild(0));
+        var operandNode = node.getChild(0);
 
-        JmmType resType = types.getExprType(node);
-        String resOllirType = ollirTypes.toOllirType(resType);
-        String temp = ollirTypes.nextTemp() + resOllirType;
+        return switch (op) {
+            case "!" -> emitLogicalNot(operandNode);
+            case "+" -> visit(operandNode);
+            case "-" -> emitUnaryMinus(operandNode);
+            case "++" -> emitIncrementDecrement(operandNode, "+");
+            case "--" -> emitIncrementDecrement(operandNode, "-");
+            default -> throw new RuntimeException("Unsupported unary operator '" + op + "'");
+        };
+    }
+
+    private OllirExprResult emitLogicalNot(JmmNode operandNode) {
+        var operand = visit(operandNode);
+        String temp = ollirTypes.nextTemp() + ".bool";
 
         StringBuilder computation = new StringBuilder(operand.getComputation());
-        computation.append(temp).append(SPACE).append(ASSIGN).append(resOllirType).append(SPACE)
-                .append(op).append(resOllirType).append(SPACE)
+        computation.append(temp).append(SPACE).append(ASSIGN).append(".bool").append(SPACE)
+                .append("!.bool").append(SPACE)
                 .append(operand.getCode()).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult emitUnaryMinus(JmmNode operandNode) {
+        var operand = visit(operandNode);
+        String intType = ".i32";
+        String temp = ollirTypes.nextTemp() + intType;
+
+        StringBuilder computation = new StringBuilder(operand.getComputation());
+        computation.append(temp).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                .append("0").append(intType).append(SPACE)
+                .append("-").append(intType).append(SPACE)
+                .append(operand.getCode()).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult emitIncrementDecrement(JmmNode operandNode, String op) {
+        var target = unwrapParenthesis(operandNode);
+
+        if (VAR_REF_EXPR.check(target)) {
+            return emitIncDecVar(target, op);
+        }
+
+        if (ARRAY_ACCESS_EXPR.check(target)) {
+            return emitIncDecArrayAccess(target, op);
+        }
+
+        // Fallback for non-assignable targets.
+        var operand = visit(operandNode);
+        String intType = ".i32";
+        String temp = ollirTypes.nextTemp() + intType;
+
+        StringBuilder computation = new StringBuilder(operand.getComputation());
+        computation.append(temp).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                .append(operand.getCode()).append(SPACE)
+                .append(op).append(intType).append(SPACE)
+                .append("1").append(intType).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult emitIncDecVar(JmmNode varRefNode, String op) {
+        String intType = ".i32";
+        var currentValue = visit(varRefNode);
+        String updated = ollirTypes.nextTemp() + intType;
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(currentValue.getComputation());
+        computation.append(updated).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                .append(currentValue.getCode()).append(SPACE)
+                .append(op).append(intType).append(SPACE)
+                .append("1").append(intType).append(END_STMT);
+
+        String varName = varRefNode.get("name");
+        if (isFieldVar(varRefNode)) {
+            computation.append("putfield(this.").append(table.getClassName())
+                    .append(", ").append(ollirTypes.sanitizeId(varName)).append(intType)
+                    .append(", ").append(updated)
+                    .append(").V").append(END_STMT);
+        } else {
+            String target = ollirTypes.sanitizeId(varName) + intType;
+            computation.append(target).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                    .append(updated).append(END_STMT);
+        }
+
+        return new OllirExprResult(updated, computation);
+    }
+
+    private OllirExprResult emitIncDecArrayAccess(JmmNode arrayAccessNode, String op) {
+        var arrayExpr = visit(arrayAccessNode.getChild(0));
+        var indexExpr = visit(arrayAccessNode.getChild(1));
+        String intType = ".i32";
+
+        String current = ollirTypes.nextTemp() + intType;
+        String updated = ollirTypes.nextTemp() + intType;
+        String arrayBase = toArrayBase(arrayExpr.getCode());
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(arrayExpr.getComputation());
+        computation.append(indexExpr.getComputation());
+        computation.append(current).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                .append(arrayBase).append("[")
+                .append(indexExpr.getCode()).append("]")
+                .append(intType).append(END_STMT);
+        computation.append(updated).append(SPACE).append(ASSIGN).append(intType).append(SPACE)
+                .append(current).append(SPACE)
+                .append(op).append(intType).append(SPACE)
+                .append("1").append(intType).append(END_STMT);
+        computation.append(arrayBase).append("[")
+                .append(indexExpr.getCode()).append("]")
+                .append(intType).append(SPACE)
+                .append(ASSIGN).append(intType).append(SPACE)
+                .append(updated).append(END_STMT);
+
+        return new OllirExprResult(updated, computation);
+    }
+
+    private JmmNode unwrapParenthesis(JmmNode node) {
+        var current = node;
+        while (PARENTHESIS_EXPR.check(current)) {
+            current = current.getChild(0);
+        }
+        return current;
     }
 
     private OllirExprResult visitThisExpr(JmmNode node, Void unused) {
