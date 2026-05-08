@@ -3,9 +3,16 @@ package pt.up.fe.comp2026.optimization;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
-
+import pt.up.fe.comp.jmm.report.Report;
+import pt.up.fe.comp.jmm.report.Stage;
+import pt.up.fe.comp2026.optimization.regalloc.GraphColoring;
+import pt.up.fe.comp2026.optimization.regalloc.InterferenceGraph;
+import pt.up.fe.comp2026.optimization.regalloc.LivenessAnalysis;
+import pt.up.fe.comp2026.optimization.regalloc.LivenessResult;
+import pt.up.fe.comp2026.optimization.regalloc.RegAllocConfig;
 
 import java.util.Collections;
+import java.util.Map;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -38,7 +45,44 @@ public class JmmOptimizationImpl implements JmmOptimization {
             System.out.println(ollirResult.getOllirCode());
         }
 
-        //TODO: Do your OLLIR-based optimizations here
+        RegAllocConfig cfg = RegAllocConfig.from(ollirResult.config());
+        if (cfg.mode() == RegAllocConfig.Mode.OFF) return ollirResult;
+
+        var classUnit = ollirResult.getOllirClass();
+        classUnit.buildVarTables();
+        classUnit.buildCFGs();
+
+        for (var method : classUnit.getMethods()) {
+            LivenessResult liveness = LivenessAnalysis.run(method);
+            InterferenceGraph graph = InterferenceGraph.build(liveness);
+            int firstSlot = GraphColoring.firstFreeSlot(method);
+
+            Map<String, Integer> coloring;
+            if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
+                coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
+            } else { // CAPPED: -r=N is k for local variable coloring.
+                var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
+                if (attempt.isEmpty()) {
+                    int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
+                    ollirResult.reports().add(Report.newError(
+                            Stage.LLIR_OPTIMIZATION, -1, -1,
+                            "Method '" + method.getMethodName()
+                                    + "' cannot be allocated with -r=" + cfg.budget()
+                                    + "; minimum required is " + minK,
+                            null));
+                    ollirResult.throwIfErrors();
+                    return ollirResult; // unreachable
+                }
+                coloring = attempt.get();
+            }
+
+            // Apply coloring: backend reads Descriptor.getVirtualReg() when
+            // emitting iload/istore.
+            var varTable = method.getVarTable();
+            for (var entry : coloring.entrySet()) {
+                varTable.get(entry.getKey()).setVirtualReg(entry.getValue());
+            }
+        }
 
         return ollirResult;
     }
