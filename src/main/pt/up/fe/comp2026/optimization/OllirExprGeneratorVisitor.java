@@ -233,29 +233,6 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
         return new OllirExprResult(code, computation);
     }
-
-    // Short-circuit || using conditional branches
-    private OllirExprResult visitOrExpr(JmmNode node) {
-        var lhs = visit(node.getChild(0));
-        var rhs = visit(node.getChild(1));
-
-        String temp = ollirTypes.nextTemp() + ".bool";
-        String trueLabel = ollirTypes.nextTemp("orTrue");
-        String endLabel = ollirTypes.nextTemp("orEnd");
-
-        StringBuilder computation = new StringBuilder();
-        computation.append(lhs.getComputation());
-        computation.append("if (").append(lhs.getCode()).append(") goto ").append(trueLabel).append(";\n");
-        computation.append(rhs.getComputation());
-        computation.append(temp).append(" :=.bool ").append(rhs.getCode()).append(END_STMT);
-        computation.append("goto ").append(endLabel).append(";\n");
-        computation.append(trueLabel).append(":\n");
-        computation.append(temp).append(" :=.bool 1.bool").append(END_STMT);
-        computation.append(endLabel).append(":\n");
-
-        return new OllirExprResult(temp, computation);
-    }
-
     // Short-circuit && using conditional branches
     private OllirExprResult visitAndExpr(JmmNode node) {
         var lhs = visit(node.getChild(0));
