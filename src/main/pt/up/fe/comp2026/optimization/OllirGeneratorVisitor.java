@@ -65,6 +65,7 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         addVisit(IF_ELSE_STMT, this::visitIfElseStmt);
         addVisit(IF_STMT, this::visitIfStmt);
         addVisit(WHILE_STMT, this::visitWhileStmt);
+        addVisit(FOR_STMT, this::visitForStmt);
         addVisit(BLOCK_STMT, this::visitBlockStmt);
         addVisit(EXPR_STMT, this::visitExprStmt);
         setDefaultVisit(this::defaultVisit);
@@ -114,6 +115,10 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         var lhsNode = node.getChild(0);
         var rhs = exprVisitor.visit(node.getChild(1));
 
+        return emitAssignment(lhsNode, rhs);
+    }
+
+    private String emitAssignment(JmmNode lhsNode, OllirExprResult rhs) {
         var code = new StringBuilder();
 
         // Array element assignment
@@ -242,6 +247,64 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
         code.append(endLabel).append(":\n");
 
         return code.toString();
+    }
+
+    private String visitForStmt(JmmNode node, Void unused) {
+        var initClause = node.getObject(JmmAttributes.FOR_STMT.INIT, JmmNode.class);
+        var condClause = node.getObject(JmmAttributes.FOR_STMT.CONDITION, JmmNode.class);
+        var updateClause = node.getObject(JmmAttributes.FOR_STMT.UPDATE, JmmNode.class);
+        var bodyStmt = node.getChildren(STMT).get(0);
+
+        String condLabel = ollirTypes.nextTemp("forCond");
+        String bodyLabel = ollirTypes.nextTemp("forBody");
+        String endLabel = ollirTypes.nextTemp("forEnd");
+
+        StringBuilder code = new StringBuilder();
+        code.append(emitForClause(initClause));
+        code.append(condLabel).append(":\n");
+
+        if (FOR_CONDITION_EXPR.check(condClause)) {
+            var condExpr = exprVisitor.visit(condClause.getChild(0));
+            code.append(condExpr.getComputation());
+            code.append("if (").append(condExpr.getCode()).append(") goto ").append(bodyLabel).append(END_STMT);
+        } else {
+            code.append("if (1.bool) goto ").append(bodyLabel).append(END_STMT);
+        }
+
+        code.append("goto ").append(endLabel).append(END_STMT);
+        code.append(bodyLabel).append(":\n");
+        code.append(emitStmt(bodyStmt));
+        code.append(emitForClause(updateClause));
+        code.append("goto ").append(condLabel).append(END_STMT);
+        code.append(endLabel).append(":\n");
+
+        return code.toString();
+    }
+
+    private String emitForClause(JmmNode clause) {
+        if (FOR_EMPTY.check(clause) || clause.getNumChildren() == 0) {
+            return "";
+        }
+
+        if (!FOR_EXPR.check(clause)) {
+            return "";
+        }
+
+        var clauseExpr = clause.getChild(0);
+
+        if (FOR_ASSIGN_EXPR.check(clauseExpr)) {
+            var target = clauseExpr.getObject(JmmAttributes.FOR_ASSIGN_EXPR.TARGET, JmmNode.class);
+            var value = clauseExpr.getObject(JmmAttributes.FOR_ASSIGN_EXPR.VALUE, JmmNode.class);
+            var rhs = exprVisitor.visit(value);
+            return emitAssignment(target, rhs);
+        }
+
+        if (FOR_VALUE_EXPR.check(clauseExpr) && clauseExpr.getNumChildren() > 0) {
+            var exprResult = exprVisitor.visit(clauseExpr.getChild(0));
+            return exprResult.getComputation();
+        }
+
+        return "";
     }
 
     private boolean isFieldVar(String varName) {
