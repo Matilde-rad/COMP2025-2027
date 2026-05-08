@@ -4,6 +4,7 @@ import pt.up.fe.comp.TestUtils;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.jasmin.JasminResult;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
+import pt.up.fe.comp.jmm.report.ReportType;
 import pt.up.fe.comp2026.analysis.JmmAnalysisImpl;
 import pt.up.fe.comp2026.backend.JasminBackendImpl;
 import pt.up.fe.comp2026.lexer.JmmLexerImpl;
@@ -47,6 +48,12 @@ public class Launcher {
         OllirResult ollirResult = ollirGen.toOllir(semanticsResult);
         ollirResult.throwIfErrors();
         ollirResult = ollirGen.transformOllir(ollirResult);
+
+        // Surface non-error reports (e.g., the register-allocation log)
+        // that throwIfErrors() would otherwise leave silent.
+        ollirResult.reports().stream()
+                .filter(r -> r.getType() != ReportType.ERROR)
+                .forEach(r -> System.out.println(r.getMessage()));
 
 //        // Semantic Analysis stage
 //        JmmAnalysisImpl sema = new JmmAnalysisImpl();

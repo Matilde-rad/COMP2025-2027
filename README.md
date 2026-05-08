@@ -41,3 +41,24 @@ The remaining folders are:
 - `libs`: Libraries in JAR format, required for the project.
 - `libs-jmm`: Java code that can be imported in your Java-- classes. Contains a `java` folder, with the source code, and a `compiled` folder with the same classes, in compiled format. The build system automatically compiles the files inside the `java` folder and stores them in the `compiled` folder.
 
+# Register Allocation
+
+The `-r=<n>` flag drives register allocation:
+
+- `-r=-1` (default): no allocation; OLLIR's original numbering is kept.
+- `-r=0`: minimize the number of registers used (search for the smallest k that colors the interference graph).
+- `-r=n` (n ≥ 1): try to color with k = n. If uncolorable, compilation aborts with an error indicating the minimum k required.
+
+## Allocation report
+
+The compiler emits a per-method `varName -> jvmSlot` mapping, one block per method:
+
+```
+Register allocation: methodName(paramTypes)
+  varName -> jvmSlot
+  ...
+```
+
+**Output channel.** Reports are added to `OllirResult.reports()` as `ReportType.LOG` entries with `Stage.LLIR_OPTIMIZATION`. The `Launcher` iterates all non-error reports after `transformOllir` and prints their messages to stdout, so the mapping is visible from the terminal and accessible programmatically through the `OllirResult` API (e.g., from tests or external tooling).
+
+The report is emitted for **all three modes**, including `-r=-1` (in which case it shows OLLIR's original numbering). Variables are sorted alphabetically.
