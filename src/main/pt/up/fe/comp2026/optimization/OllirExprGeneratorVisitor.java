@@ -292,10 +292,16 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
                 .append("new(").append(className).append(")").append(ollirType)
                 .append(END_STMT);
-        computation.append("invokespecial(")
-                .append(temp)
-                .append(", \"<init>\").V")
-                .append(END_STMT);
+
+        StringBuilder invokeCode = new StringBuilder();
+        invokeCode.append("invokespecial(").append(temp).append(", \"<init>\"");
+        for (int i = 0; i < node.getNumChildren(); i++) {
+            var argExpr = visit(node.getChild(i));
+            computation.append(argExpr.getComputation());
+            invokeCode.append(", ").append(argExpr.getCode());
+        }
+        invokeCode.append(").V");
+        computation.append(invokeCode).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
     }
