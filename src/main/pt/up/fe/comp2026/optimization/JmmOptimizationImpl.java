@@ -3,13 +3,16 @@ package pt.up.fe.comp2026.optimization;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
-import pt.up.fe.comp2026.ConfigOptions;
+import pt.up.fe.comp.jmm.report.Report;
+import pt.up.fe.comp.jmm.report.Stage;
 import pt.up.fe.comp2026.optimization.regalloc.GraphColoring;
 import pt.up.fe.comp2026.optimization.regalloc.InterferenceGraph;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessAnalysis;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessResult;
+import pt.up.fe.comp2026.optimization.regalloc.RegAllocConfig;
 
 import java.util.Collections;
+import java.util.Map;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -42,35 +45,42 @@ public class JmmOptimizationImpl implements JmmOptimization {
             System.out.println(ollirResult.getOllirCode());
         }
 
-        int r = ConfigOptions.getRegisterAllocation(ollirResult.config());
-        if (r != -1) {
-            var classUnit = ollirResult.getOllirClass();
-            classUnit.buildVarTables();
-            classUnit.buildCFGs();
+        RegAllocConfig cfg = RegAllocConfig.from(ollirResult.config());
+        if (cfg.mode() == RegAllocConfig.Mode.OFF) return ollirResult;
 
-            for (var method : classUnit.getMethods()) {
-                LivenessResult liveness = LivenessAnalysis.run(method);
-                InterferenceGraph graph = InterferenceGraph.build(liveness);
+        var classUnit = ollirResult.getOllirClass();
+        classUnit.buildVarTables();
+        classUnit.buildCFGs();
 
-                //for manually checking
-                //  System.out.println(liveness.dump());
-                //System.out.println(graph.dump());
+        for (var method : classUnit.getMethods()) {
+            LivenessResult liveness = LivenessAnalysis.run(method);
+            InterferenceGraph graph = InterferenceGraph.build(liveness);
+            int firstSlot = GraphColoring.firstFreeSlot(method);
 
-             
-                int firstSlot = GraphColoring.firstFreeSlot(method);
-
-                // hardcoded right now but will be replaced when we actually wire in issue 10
-                int k = 4;
-                var coloring = GraphColoring.tryColor(graph, k, firstSlot);
-                if (coloring.isPresent()) {
-                    System.out.println("Coloring " + method.getMethodName()
-                            + " (k=" + k + ", firstSlot=" + firstSlot + "): "
-                            + new java.util.TreeMap<>(coloring.get()));
-                } else {
-                    System.out.println("Uncolorable " + method.getMethodName()
-                            + " with k=" + k);
+            Map<String, Integer> coloring;
+            if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
+                coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
+            } else { // CAPPED
+                var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
+                if (attempt.isEmpty()) {
+                    int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
+                    ollirResult.reports().add(Report.newError(
+                            Stage.LLIR_OPTIMIZATION, -1, -1,
+                            "Method '" + method.getMethodName()
+                                    + "' cannot be allocated with -r=" + cfg.budget()
+                                    + "; minimum required is " + minK,
+                            null));
+                    ollirResult.throwIfErrors();
+                    return ollirResult; // unreachable
                 }
+                coloring = attempt.get();
             }
+
+            // Verification scaffold: print per-method coloring.
+            // Replaced by varTable mutation in the next few issues, but useful for debugging.
+            System.out.println("Coloring " + method.getMethodName()
+                    + " (mode=" + cfg.mode() + ", firstSlot=" + firstSlot + "): "
+                    + new java.util.TreeMap<>(coloring));
         }
 
         return ollirResult;

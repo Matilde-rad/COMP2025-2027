@@ -72,5 +72,19 @@ public class GraphColoring {
         return reserved + method.getParams().size();
     }
 
+
+    public record MinimumKResult(int k, Map<String, Integer> coloring) { }
+
+    public static MinimumKResult findMinimumK(InterferenceGraph graph, int firstSlot) {
+        int k = 0;
+        while (true) {
+            var result = tryColor(graph, k, firstSlot);
+            if (result.isPresent()) {
+                return new MinimumKResult(k, result.get());
+            }
+            k++;
+        }
+    }
+
     private GraphColoring() { }
 }
