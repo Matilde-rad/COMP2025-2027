@@ -13,6 +13,7 @@ import pt.up.fe.comp2026.optimization.regalloc.RegAllocConfig;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.Optional;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -61,14 +62,21 @@ public class JmmOptimizationImpl implements JmmOptimization {
             if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
                 coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
             } else { // CAPPED
-                var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
+                // -r=N is the total register budget (including this+params).
+                // Locals get N - firstSlot slots; if that's negative the
+                // budget can't even fit the reserved registers.
+                int localsBudget = cfg.budget() - firstSlot;
+                Optional<Map<String, Integer>> attempt = (localsBudget >= 0)
+                        ? GraphColoring.tryColor(graph, localsBudget, firstSlot)
+                        : Optional.empty();
                 if (attempt.isEmpty()) {
-                    int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
+                    int minTotal = firstSlot
+                            + GraphColoring.findMinimumK(graph, firstSlot).k();
                     ollirResult.reports().add(Report.newError(
                             Stage.LLIR_OPTIMIZATION, -1, -1,
                             "Method '" + method.getMethodName()
                                     + "' cannot be allocated with -r=" + cfg.budget()
-                                    + "; minimum required is " + minK,
+                                    + "; minimum required is " + minTotal,
                             null));
                     ollirResult.throwIfErrors();
                     return ollirResult; // unreachable
@@ -76,11 +84,12 @@ public class JmmOptimizationImpl implements JmmOptimization {
                 coloring = attempt.get();
             }
 
-            // Verification scaffold: print per-method coloring.
-            // Replaced by varTable mutation in the next few issues, but useful for debugging.
-            System.out.println("Coloring " + method.getMethodName()
-                    + " (mode=" + cfg.mode() + ", firstSlot=" + firstSlot + "): "
-                    + new java.util.TreeMap<>(coloring));
+            // Apply coloring: backend reads Descriptor.getVirtualReg() when
+            // emitting iload/istore.
+            var varTable = method.getVarTable();
+            for (var entry : coloring.entrySet()) {
+                varTable.get(entry.getKey()).setVirtualReg(entry.getValue());
+            }
         }
 
         return ollirResult;
