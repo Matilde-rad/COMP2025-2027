@@ -1,5 +1,7 @@
 package pt.up.fe.comp2026.optimization;
 
+import org.specs.comp.ollir.Element;
+import org.specs.comp.ollir.Method;
 import pt.up.fe.comp.jmm.analysis.JmmSemanticsResult;
 import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
@@ -13,6 +15,8 @@ import pt.up.fe.comp2026.optimization.regalloc.RegAllocConfig;
 
 import java.util.Collections;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 public class JmmOptimizationImpl implements JmmOptimization {
 
@@ -46,45 +50,75 @@ public class JmmOptimizationImpl implements JmmOptimization {
         }
 
         RegAllocConfig cfg = RegAllocConfig.from(ollirResult.config());
-        if (cfg.mode() == RegAllocConfig.Mode.OFF) return ollirResult;
 
         var classUnit = ollirResult.getOllirClass();
         classUnit.buildVarTables();
-        classUnit.buildCFGs();
 
-        for (var method : classUnit.getMethods()) {
-            LivenessResult liveness = LivenessAnalysis.run(method);
-            InterferenceGraph graph = InterferenceGraph.build(liveness);
-            int firstSlot = GraphColoring.firstFreeSlot(method);
+        if (cfg.mode() != RegAllocConfig.Mode.OFF) {
+            classUnit.buildCFGs();
 
-            Map<String, Integer> coloring;
-            if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
-                coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
-            } else { // CAPPED: -r=N is k for local variable coloring.
-                var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
-                if (attempt.isEmpty()) {
-                    int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
-                    ollirResult.reports().add(Report.newError(
-                            Stage.LLIR_OPTIMIZATION, -1, -1,
-                            "Method '" + method.getMethodName()
-                                    + "' cannot be allocated with -r=" + cfg.budget()
-                                    + "; minimum required is " + minK,
-                            null));
-                    ollirResult.throwIfErrors();
-                    return ollirResult; // unreachable
+            for (var method : classUnit.getMethods()) {
+                LivenessResult liveness = LivenessAnalysis.run(method);
+                InterferenceGraph graph = InterferenceGraph.build(liveness);
+                int firstSlot = GraphColoring.firstFreeSlot(method);
+
+                Map<String, Integer> coloring;
+                if (cfg.mode() == RegAllocConfig.Mode.MINIMIZE) {
+                    coloring = GraphColoring.findMinimumK(graph, firstSlot).coloring();
+                } else { // CAPPED: -r=N is k for local variable coloring.
+                    var attempt = GraphColoring.tryColor(graph, cfg.budget(), firstSlot);
+                    if (attempt.isEmpty()) {
+                        int minK = GraphColoring.findMinimumK(graph, firstSlot).k();
+                        ollirResult.reports().add(Report.newError(
+                                Stage.LLIR_OPTIMIZATION, -1, -1,
+                                "Method '" + method.getMethodName()
+                                        + "' cannot be allocated with -r=" + cfg.budget()
+                                        + "; minimum required is " + minK,
+                                null));
+                        ollirResult.throwIfErrors();
+                        return ollirResult; // unreachable
+                    }
+                    coloring = attempt.get();
                 }
-                coloring = attempt.get();
-            }
 
-            // Apply coloring: backend reads Descriptor.getVirtualReg() when
-            // emitting iload/istore.
-            var varTable = method.getVarTable();
-            for (var entry : coloring.entrySet()) {
-                varTable.get(entry.getKey()).setVirtualReg(entry.getValue());
+                // Apply coloring: backend reads Descriptor.getVirtualReg() when
+                // emitting iload/istore.
+                var varTable = method.getVarTable();
+                for (var entry : coloring.entrySet()) {
+                    varTable.get(entry.getKey()).setVirtualReg(entry.getValue());
+                }
             }
         }
 
+        // Allocation report (always emitted as LOG reports; see README "Allocation report").
+        for (var method : classUnit.getMethods()) {
+            ollirResult.reports().add(Report.newLog(
+                    Stage.LLIR_OPTIMIZATION, -1, -1,
+                    buildAllocationReport(method),
+                    null));
+        }
+
         return ollirResult;
+    }
+
+    private static String buildAllocationReport(Method method) {
+        String params = method.getParams().stream()
+                .map(Element::getType)
+                .map(Object::toString)
+                .collect(Collectors.joining(", "));
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("Register allocation: ")
+          .append(method.getMethodName())
+          .append('(').append(params).append(")\n");
+
+        var varTable = method.getVarTable();
+        for (String name : new TreeSet<>(varTable.keySet())) {
+            sb.append("  ").append(name)
+              .append(" -> ").append(varTable.get(name).getVirtualReg())
+              .append('\n');
+        }
+        return sb.toString();
     }
 
 }
