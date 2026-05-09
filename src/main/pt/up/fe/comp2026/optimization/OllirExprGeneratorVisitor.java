@@ -208,9 +208,8 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     private OllirExprResult visitBinExpr(JmmNode node, Void unused) {
         var op = node.get("op");
 
-        if ("&&".equals(op)) {
-            return visitAndExpr(node);
-        }
+        if ("&&".equals(op)) return visitAndExpr(node);
+        if ("||".equals(op)) return visitOrExpr(node);
 
         if ("||".equals(op)) {
             return visitOrExpr(node);
@@ -235,7 +234,6 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
 
         return new OllirExprResult(code, computation);
     }
-
     // Short-circuit && using conditional branches
     private OllirExprResult visitAndExpr(JmmNode node) {
         var lhs = visit(node.getChild(0));

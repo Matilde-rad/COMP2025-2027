@@ -7,6 +7,7 @@ import pt.up.fe.comp.jmm.ollir.JmmOptimization;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
+import pt.up.fe.comp2026.ConfigOptions;
 import pt.up.fe.comp2026.optimization.regalloc.GraphColoring;
 import pt.up.fe.comp2026.optimization.regalloc.InterferenceGraph;
 import pt.up.fe.comp2026.optimization.regalloc.LivenessAnalysis;
@@ -37,7 +38,9 @@ public class JmmOptimizationImpl implements JmmOptimization {
     @Override
     public JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult) {
 
-        //TODO: Do your AST-based optimizations here
+        if (ConfigOptions.getOptimize(semanticsResult.config())) {
+            BranchElimination.apply(semanticsResult.getRootNode());
+        }
         return semanticsResult;
     }
 
