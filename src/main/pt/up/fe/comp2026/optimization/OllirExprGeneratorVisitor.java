@@ -51,6 +51,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(ARRAY_ACCESS_EXPR, this::visitArrayAccessExpr);
         addVisit(LENGTH_EXPR, this::visitLengthExpr);
         addVisit(CALL_EXPR, this::visitCallExpr);
+        addVisit(IMPLICIT_CALL_EXPR, this::visitImplicitCallExpr);
     }
 
     private OllirExprResult visitInteger(JmmNode node, Void unused) {
@@ -403,6 +404,36 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(", \"").append(methodName).append("\"");
 
         for (int i = 1; i < node.getNumChildren(); i++) {
+            var argExpr = visit(node.getChild(i));
+            computation.append(argExpr.getComputation());
+            invokeCode.append(", ").append(argExpr.getCode());
+        }
+
+        JmmType retType = types.getExprType(node);
+        String retOllirType = ollirTypes.toOllirType(retType);
+        invokeCode.append(")").append(retOllirType);
+
+        if (retType.equals(JmmPrimitiveType.VOID)) {
+            computation.append(invokeCode).append(END_STMT);
+            return new OllirExprResult("", computation);
+        }
+
+        String temp = ollirTypes.nextTemp() + retOllirType;
+        computation.append(temp).append(SPACE).append(ASSIGN).append(retOllirType).append(SPACE)
+                .append(invokeCode).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitImplicitCallExpr(JmmNode node, Void unused) {
+        var methodName = node.get("name");
+
+        StringBuilder computation = new StringBuilder();
+        StringBuilder invokeCode = new StringBuilder();
+        invokeCode.append("invokevirtual(").append("this.").append(table.getClassName())
+                .append(", \"").append(methodName).append("\"");
+
+        for (int i = 0; i < node.getNumChildren(); i++) {
             var argExpr = visit(node.getChild(i));
             computation.append(argExpr.getComputation());
             invokeCode.append(", ").append(argExpr.getCode());
