@@ -92,7 +92,7 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 - [X] Class structure iss-1 #36 at gitlab
   - Including the `<init>` constructor
-- [ ] Method structure
+- [X] Method structure
 - [ ] Calculate `.limit locals` and `.limit stack`
 
 ### 2.1.2 Statements
