@@ -63,6 +63,7 @@ public class JasminGenerator {
         generators.put(Operand.class, this::generateOperand);
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
+        generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
     }
 
 
@@ -98,34 +99,18 @@ public class JasminGenerator {
 
         // generate class name
         var nameWithPackage = ollirResult.getOllirClass().getClassFullyQualifiedName().replace('.', '/');
-        code.append(".class ").append(nameWithPackage).append(NL).append(NL);
+        code.append(".class public ").append(nameWithPackage).append(NL).append(NL);
 
-        // TODO: When you support 'extends', this must be updated
-        var fullSuperClass =  "java/lang/Object";
+        // Super class comes from the OLLIR. A class with no 'extends' has no
+        // super class there, so fall back to Object.
+        var superClass = classUnit.getSuperClass();
+        var fullSuperClass = superClass == null ? "java/lang/Object" : types.getFullClassName(superClass);
 
         code.append(".super ").append(fullSuperClass).append(NL);
 
-        // generate a single constructor method
-        var defaultConstructor = """
-                ;default constructor
-                .method public <init>()V
-                    aload_0
-                    invokespecial %s/<init>()V
-                    return
-                .end method
-                """.formatted(fullSuperClass);
-        code.append(defaultConstructor);
-
-        // generate code for all other methods
+        // Generate every method, the constructor (<init>) included. Its body
+        // comes from walking its OLLIR instructions, same as any method.
         for (var method : ollirResult.getOllirClass().getMethods()) {
-
-            // Ignore constructor, since there is always one constructor
-            // that receives no arguments, and has been already added
-            // previously
-            if (method.isConstructMethod()) {
-                continue;
-            }
-
             code.append(apply(method));
         }
 
@@ -168,6 +153,16 @@ public class JasminGenerator {
                     .collect(Collectors.joining(NL + TAB, TAB, NL));
 
             bodyCode.append(instCode);
+        }
+
+        // OLLIR leaves the trailing return implicit for void methods (the
+        // constructor among them), but Jasmin needs every method to end in one.
+        var instructions = method.getInstructions();
+        var endsWithReturn = !instructions.isEmpty()
+                && instructions.get(instructions.size() - 1) instanceof ReturnInstruction;
+        if (!endsWithReturn && method.getReturnType() instanceof BuiltinType builtinReturn
+                && builtinReturn.getKind() == BuiltinKind.VOID) {
+            bodyCode.append(TAB).append("return").append(NL);
         }
 
         // Add limits
@@ -248,6 +243,31 @@ public class JasminGenerator {
         };
 
         code.append(typePrefix + op).append(NL);
+
+        return code.toString();
+    }
+
+    private String generateInvokeSpecial(InvokeSpecialInstruction call) {
+        var code = new StringBuilder();
+
+        // Load the object being constructed (`this`). A reference operand
+        // loads with 'aload'
+        code.append(apply(call.getCaller()));
+
+        // The <init> belongs to the caller's class
+        var className = types.getClassName(call.getCaller().getType());
+
+        // Name of the invoked method (<init>)
+        var methodName = ((LiteralElement) call.getMethodName()).getLiteral().replace("\"", "");
+
+        var args = call.getArguments().stream()
+                .map(arg -> types.getTypeDescriptor(arg.getType()))
+                .collect(Collectors.joining());
+
+        var returnType = types.getTypeDescriptor(call.getReturnType());
+
+        code.append("invokespecial ").append(className).append("/").append(methodName)
+                .append("(").append(args).append(")").append(returnType).append(NL);
 
         return code.toString();
     }
