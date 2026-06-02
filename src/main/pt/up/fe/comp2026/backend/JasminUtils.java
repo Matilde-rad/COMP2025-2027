@@ -42,8 +42,16 @@ public class JasminUtils {
 
 
     public String getTypePrefix(Type type) {
-        System.out.println("[TODO] JasminUtils.getTypePrefix(): Assumes it is always int, needs to be expanded");
-        return "i";
+        if (type instanceof BuiltinType builtinType) {
+            return switch (builtinType.getKind()) {
+                case INT32, BOOLEAN -> "i";
+                case VOID -> ""; // void returns with a bare 'return'
+                case STRING -> "a"; // strings are references
+            };
+        }
+
+        // References (classes, arrays, this) use the 'a': aload, astore, areturn.
+        return "a";
     }
 
     public String getTypeDescriptor(Type type) {
@@ -51,12 +59,42 @@ public class JasminUtils {
         if (type instanceof BuiltinType builtinType) {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
+                case VOID -> "V";
                 default ->
                         throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
             };
         }
 
         throw new RuntimeException("Not implemented for element type '" + type + "'");
+    }
+
+ 
+    // internal name of the class that a type refers to
+    // this/super in a constructor call
+    public String getClassName(Type type) {
+        if (type instanceof ClassType classType) {
+            return getFullClassName(classType.getName());
+        }
+
+        throw new RuntimeException("Cannot resolve class name for type '" + type + "'");
+    }
+
+ 
+    // fully qualified, slash-separated form of a class name
+    public String getFullClassName(String className) {
+        // check known names
+        if (fullClassnames.containsKey(className)) {
+            return fullClassnames.get(className);
+        }
+
+        // check implicit imports (Object, etc)
+        var implicit = importer.loadImplicit(className);
+        if (implicit.isPresent()) {
+            return implicit.get().getName().replace('.', '/');
+        }
+
+        // Already fully qualified, or a local class without an import entry
+        return className.replace('.', '/');
     }
 
 
