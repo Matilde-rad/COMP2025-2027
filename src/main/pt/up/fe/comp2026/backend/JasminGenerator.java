@@ -64,6 +64,11 @@ public class JasminGenerator {
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
+        // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
+        // route array access (a[i]) to generateOperand and silently emit a plain
+        // load of the array reference, producing invalid bytecode. Until array
+        // access is implemented, fail loudly instead.
+        generators.put(ArrayOperand.class, this::generateArrayOperand);
     }
 
 
@@ -127,9 +132,8 @@ public class JasminGenerator {
 
         var code = new StringBuilder();
 
-        // TODO: Modifier is hard-coded
-        var modifier = types.getModifier(AccessModifier.PUBLIC);
-
+        // Access modifier (public / private / protected) read from the OLLIR.
+        var modifier = types.getModifier(method.getMethodAccessModifier());
 
         var staticMod = method.isStaticMethod() ? "static " : "";
 
@@ -165,9 +169,17 @@ public class JasminGenerator {
             bodyCode.append(TAB).append("return").append(NL);
         }
 
-        // Add limits
-        code.append(TAB).append(".limit stack 99").append(NL);
-        code.append(TAB).append(".limit locals 99").append(NL);
+        // Limits, computed from the method instead of a fixed over-estimate.
+        // Locals: highest register used, plus one (registers are 0-based).
+        var limitLocals = method.getVarTable().values().stream()
+                .mapToInt(Descriptor::getVirtualReg)
+                .max()
+                .orElse(-1) + 1;
+        // Stack: deepest the operand stack gets while running the body.
+        var limitStack = computeMaxStack(bodyCode.toString());
+
+        code.append(TAB).append(".limit stack ").append(limitStack).append(NL);
+        code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
 
         code.append(TAB).append(bodyCode);
 
@@ -179,6 +191,87 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    // Walks the generated body and tracks the deepest the operand stack reaches.
+    // Each instruction has a known effect on the stack height.
+    private int computeMaxStack(String body) {
+        var current = 0;
+        var max = 0;
+        for (var raw : StringLines.getLines(body)) {
+            current += stackDelta(raw.trim());
+            max = Math.max(max, current);
+        }
+        return max;
+    }
+
+    // How many words an instruction pushes (+) or pops (-) from the operand stack.
+    private int stackDelta(String line) {
+        if (line.isEmpty()) {
+            return 0;
+        }
+        var op = line.split("\\s+")[0];
+
+        // Pushes one value
+        if (op.equals("ldc") || op.startsWith("iload") || op.startsWith("aload")
+                || op.startsWith("iconst") || op.startsWith("bipush") || op.startsWith("sipush")
+                || op.equals("new") || op.equals("dup")) {
+            return 1;
+        }
+        // Pops one value
+        if (op.startsWith("istore") || op.startsWith("astore") || op.equals("pop")) {
+            return -1;
+        }
+        // Binary op: pops two, pushes one
+        if (op.equals("iadd") || op.equals("isub") || op.equals("imul")
+                || op.equals("idiv") || op.equals("irem")) {
+            return -1;
+        }
+        // Returning a value pops it; a bare 'return' leaves the stack alone
+        if (op.equals("ireturn") || op.equals("areturn")) {
+            return -1;
+        }
+        // Calls pop the receiver (except static) and the arguments, then push a
+        // non-void result.
+        if (op.equals("invokespecial") || op.equals("invokevirtual")) {
+            return -(1 + countDescriptorArgs(line)) + (returnsVoidDescriptor(line) ? 0 : 1);
+        }
+        if (op.equals("invokestatic")) {
+            return -countDescriptorArgs(line) + (returnsVoidDescriptor(line) ? 0 : 1);
+        }
+        // Labels, directives, comments: no effect
+        return 0;
+    }
+
+    // Counts the parameters in a method descriptor like "(ILjava/lang/String;)V".
+    private int countDescriptorArgs(String invokeLine) {
+        var open = invokeLine.indexOf('(');
+        var close = invokeLine.indexOf(')', open);
+        if (open < 0 || close < 0) {
+            return 0;
+        }
+        var params = invokeLine.substring(open + 1, close);
+        var count = 0;
+        var i = 0;
+        while (i < params.length()) {
+            var c = params.charAt(i);
+            if (c == '[') {           // array marker, belongs to the next type
+                i++;
+            } else if (c == 'L') {    // object type runs until ';'
+                i = params.indexOf(';', i) + 1;
+                count++;
+            } else {                  // a primitive (I, Z, ...)
+                i++;
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // True when a method descriptor's return type (right after ')') is void.
+    private boolean returnsVoidDescriptor(String invokeLine) {
+        var close = invokeLine.indexOf(')');
+        return close >= 0 && close + 1 < invokeLine.length() && invokeLine.charAt(close + 1) == 'V';
+    }
+
     private String generateAssign(AssignInstruction assign) {
         try {
             isInsideAssignment = true;
@@ -188,6 +281,14 @@ public class JasminGenerator {
 
             // store value in the stack in destination
             var lhs = assign.getDest();
+
+            // Storing into an array element (a[i] = x) is not generated yet. The
+            // dest is an ArrayOperand, which is also an Operand, so without this
+            // guard it would be treated as a plain register store and emit invalid
+            // bytecode. Fail loudly until array stores are implemented.
+            if (lhs instanceof ArrayOperand) {
+                throw new NotImplementedException("Jasmin generation for array element store: " + assign);
+            }
 
             // generate code for loading what's on the right
             code.append(apply(assign.getRhs()));
@@ -221,6 +322,13 @@ public class JasminGenerator {
         var reg = currentMethod.getVarTable().get(operand.getName());
 
         return types.getLoad(reg) + NL;
+    }
+
+    private String generateArrayOperand(ArrayOperand arrayOperand) {
+        // Array access (a[i]) is not generated yet. Registered explicitly so the
+        // gap surfaces as a clear error here, rather than as a VerifyError at
+        // class-load time from silently loading just the array reference.
+        throw new NotImplementedException("Jasmin generation for array access (ArrayOperand): " + arrayOperand);
     }
 
 
