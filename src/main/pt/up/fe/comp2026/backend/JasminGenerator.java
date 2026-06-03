@@ -64,6 +64,8 @@ public class JasminGenerator {
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
+        generators.put(GetFieldInstruction.class, this::generateGetField);
+        generators.put(PutFieldInstruction.class, this::generatePutField);
         // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
         // route array access (a[i]) to generateOperand and silently emit a plain
         // load of the array reference, producing invalid bytecode. Until array
@@ -112,6 +114,15 @@ public class JasminGenerator {
         var fullSuperClass = superClass == null ? "java/lang/Object" : types.getFullClassName(superClass);
 
         code.append(".super ").append(fullSuperClass).append(NL);
+
+        // Declare class fields before the methods.
+        for (var field : classUnit.getFields()) {
+            var modifier   = types.getModifier(field.getFieldAccessModifier());
+            var descriptor = types.getTypeDescriptor(field.getFieldType());
+            code.append(".field ").append(modifier)
+                    .append("'").append(field.getFieldName()).append("'")
+                    .append(" ").append(descriptor).append(NL);
+        }
 
         // Generate every method, the constructor (<init>) included. Its body
         // comes from walking its OLLIR instructions, same as any method.
@@ -237,6 +248,14 @@ public class JasminGenerator {
         if (op.equals("invokestatic")) {
             return -countDescriptorArgs(line) + (returnsVoidDescriptor(line) ? 0 : 1);
         }
+        // getfield: pops objectref, pushes value
+        if (op.equals("getfield")) {
+            return 0;
+        }
+        // putfield: pops objectref + value
+        if (op.equals("putfield")) {
+            return -2;
+        }
         // Labels, directives, comments: no effect
         return 0;
     }
@@ -331,6 +350,38 @@ public class JasminGenerator {
         throw new NotImplementedException("Jasmin generation for array access (ArrayOperand): " + arrayOperand);
     }
 
+    // getfield pops the object reference and pushes the field value.
+    private String generateGetField(GetFieldInstruction getField) {
+        var code = new StringBuilder();
+
+        // Push the object whose field we're reading onto the stack.
+        code.append(apply(getField.getObject()));
+
+        var className  = types.getClassName(getField.getObject().getType());
+        var fieldName  = getField.getField().getName();
+        var descriptor = types.getTypeDescriptor(getField.getFieldType());
+
+        code.append("getfield ").append(className).append("/").append(fieldName).append(" ").append(descriptor).append(NL);
+
+        return code.toString();
+    }
+
+    // putfield pops objectref + value and stores the value into the field.
+    private String generatePutField(PutFieldInstruction putField) {
+        var code = new StringBuilder();
+
+        code.append(apply(putField.getObject()));
+        code.append(apply(putField.getValue()));
+
+        var className  = types.getClassName(putField.getObject().getType());
+        var fieldName  = putField.getField().getName();
+        // putField.getFieldType() is the instruction's *return* type (always VOID for putfield).
+        var descriptor = types.getTypeDescriptor(putField.getField().getType());
+
+        code.append("putfield ").append(className).append("/").append(fieldName).append(" ").append(descriptor).append(NL);
+
+        return code.toString();
+    }
 
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
 
