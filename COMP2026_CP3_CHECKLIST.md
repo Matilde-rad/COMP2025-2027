@@ -128,7 +128,7 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Array instantiation
+- [X] Array instantiation
 - [ ] Reading elements from arrays
 - [ ] Writing elements to arrays
 
