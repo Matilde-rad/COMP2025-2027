@@ -237,20 +237,23 @@ public class JasminGenerator {
         var code = new StringBuilder();
 
         switch (binaryOp.getOperation().getOpType()) {
-            case ADD, MUL -> {
+            case ADD, SUB, MUL, DIV -> {
                 code.append(apply(binaryOp.getLeftOperand()));
                 code.append(apply(binaryOp.getRightOperand()));
 
                 var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
                 var op = switch (binaryOp.getOperation().getOpType()) {
                     case ADD -> "add";
+                    case SUB -> "sub";
                     case MUL -> "mul";
+                    case DIV -> "div";
                     default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
                 };
 
                 code.append(typePrefix).append(op).append(NL);
             }
             case LTH -> code.append(generateComparison(binaryOp.getLeftOperand(), binaryOp.getRightOperand(), "if_icmplt"));
+            case EQ -> code.append(generateComparison(binaryOp.getLeftOperand(), binaryOp.getRightOperand(), "if_icmpeq"));
             default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
         }
 
