@@ -180,4 +180,182 @@ public class MyArrayInstantiationJasminTest extends MyJasminTestEnv {
         var ret = res.invoke("make", int[].class, 7);
         assertEquals("front-end new int[7] has length 7", 7, ret.returnValue().length);
     }
+
+    // -------------------------------------------------------- size edge cases
+
+    @Test
+    public void executesZeroLengthArrayConstruction() {
+        // new int[0] is legal: an empty but non-null array. The size push is just a zero.
+        var res = compile(toJasmin(clazz("""
+                    .method public make().array.i32 {
+                        t.array.i32 :=.array.i32 new(array, 0.i32).array.i32;
+                        a.array.i32 :=.array.i32 t.array.i32;
+                        ret.array.i32 a.array.i32;
+                    }
+                """)));
+        var ret = res.invoke("make", int[].class);
+        assertNotNull("new int[0] is non-null", ret.returnValue());
+        assertEquals("new int[0] has length zero", 0, ret.returnValue().length);
+    }
+
+    @Test
+    public void executesLargeConstantSizeArrayConstruction() {
+        // A size that does not fit in a byte still pushes correctly (currently via ldc); the array
+        // is allocated at the full length.
+        var res = compile(toJasmin(clazz("""
+                    .method public make().array.i32 {
+                        t.array.i32 :=.array.i32 new(array, 1000.i32).array.i32;
+                        a.array.i32 :=.array.i32 t.array.i32;
+                        ret.array.i32 a.array.i32;
+                    }
+                """)));
+        var ret = res.invoke("make", int[].class);
+        assertEquals("new int[1000] has length 1000", 1000, ret.returnValue().length);
+    }
+
+    @Test
+    public void executesArrayConstructionWithMethodCallSize() {
+        // The length comes from a method-call result that OLLIR has stored into a register; the
+        // newarray consumes that single loaded value.
+        var res = compile(toJasmin(clazz("""
+                    .method public size().i32 {
+                        ret.i32 4.i32;
+                    }
+                    .method public make().array.i32 {
+                        s.i32 :=.i32 invokevirtual(this.Foo, "size").i32;
+                        t.array.i32 :=.array.i32 new(array, s.i32).array.i32;
+                        a.array.i32 :=.array.i32 t.array.i32;
+                        ret.array.i32 a.array.i32;
+                    }
+                """)));
+        var ret = res.invoke("make", int[].class);
+        assertEquals("new int[this.size()] has length 4", 4, ret.returnValue().length);
+    }
+
+    @Test
+    public void newArrayElementsAreZeroInitialized() {
+        // The JVM's newarray zero-initializes every slot, so a fresh int array is all zeros.
+        var res = compile(toJasmin(clazz("""
+                    .method public make().array.i32 {
+                        t.array.i32 :=.array.i32 new(array, 3.i32).array.i32;
+                        a.array.i32 :=.array.i32 t.array.i32;
+                        ret.array.i32 a.array.i32;
+                    }
+                """)));
+        var array = res.invoke("make", int[].class).returnValue();
+        assertEquals("three slots", 3, array.length);
+        for (var i = 0; i < array.length; i++) {
+            assertEquals("slot " + i + " is zero-initialized", 0, array[i]);
+        }
+    }
+
+    // --------------------------------------------------- multiple instantiations
+
+    @Test
+    public void emitsOneNewarrayPerInstantiation() {
+        var res = toJasmin(clazz("""
+                    .method public make().array.i32 {
+                        t0.array.i32 :=.array.i32 new(array, 2.i32).array.i32;
+                        x.array.i32 :=.array.i32 t0.array.i32;
+                        t1.array.i32 :=.array.i32 new(array, 3.i32).array.i32;
+                        y.array.i32 :=.array.i32 t1.array.i32;
+                        ret.array.i32 y.array.i32;
+                    }
+                """));
+        // Two independent constructions emit two newarray instructions.
+        assertEquals("one newarray per array construction", 2, countOccurences(res, "newarray"));
+    }
+
+    @Test
+    public void executesIndependentArrayConstructions() {
+        // Two arrays built in the same method are distinct objects of their own lengths; returning
+        // the second proves the second construction is not aliased to the first.
+        var res = compile(toJasmin(clazz("""
+                    .method public make().array.i32 {
+                        t0.array.i32 :=.array.i32 new(array, 2.i32).array.i32;
+                        x.array.i32 :=.array.i32 t0.array.i32;
+                        t1.array.i32 :=.array.i32 new(array, 3.i32).array.i32;
+                        y.array.i32 :=.array.i32 t1.array.i32;
+                        ret.array.i32 y.array.i32;
+                    }
+                """)));
+        var ret = res.invoke("make", int[].class);
+        assertEquals("the returned array is the second one, length 3", 3, ret.returnValue().length);
+    }
+
+    // ------------------------------------------------------- discarded result
+
+    @Test
+    public void discardedArrayInstantiationIsPopped() {
+        // An array construction whose result is never assigned leaves the reference on the stack;
+        // it must be popped so the stack returns to baseline.
+        var res = toJasmin(clazz("""
+                    .method public make().V {
+                        new(array, 5.i32).array.i32;
+                        ret.V;
+                    }
+                """));
+        var make = method(res, "make");
+        matches("the unused array reference is discarded", make, "newarray\\s+int[\\s\\S]*\\bpop\\b");
+        assertEquals("exactly one pop for the one discarded reference", 1, countOccurences(res, "pop"));
+    }
+
+    @Test
+    public void executesDiscardedArrayInstantiation() {
+        // The discarded construction must still assemble and run without unbalancing the stack.
+        var res = compile(toJasmin(clazz("""
+                    .method public make(x.i32).i32 {
+                        new(array, 5.i32).array.i32;
+                        ret.i32 x.i32;
+                    }
+                """)));
+        var ret = res.invoke("make", Integer.class, 11);
+        assertEquals("the discarded array runs; make returns its own arg", Integer.valueOf(11),
+                ret.returnValue());
+    }
+
+    // -------------------------------------------------------- boolean element
+
+    @Test
+    public void emitsNewarrayBooleanForBooleanArray() {
+        // A boolean[] uses the 'boolean' atype rather than 'int'.
+        var res = toJasmin(clazz("""
+                    .method public make().array.bool {
+                        t.array.bool :=.array.bool new(array, 3.i32).array.bool;
+                        a.array.bool :=.array.bool t.array.bool;
+                        ret.array.bool a.array.bool;
+                    }
+                """));
+        matches("boolean[] uses newarray boolean", method(res, "make"), "newarray\\s+boolean");
+    }
+
+    @Test
+    public void executesBooleanArrayConstruction() {
+        var res = compile(toJasmin(clazz("""
+                    .method public make().array.bool {
+                        t.array.bool :=.array.bool new(array, 3.i32).array.bool;
+                        a.array.bool :=.array.bool t.array.bool;
+                        ret.array.bool a.array.bool;
+                    }
+                """)));
+        var ret = res.invoke("make", boolean[].class);
+        assertEquals("new boolean[3] has length 3", 3, ret.returnValue().length);
+    }
+
+    // --------------------------------------------------------------- stack limit
+
+    @Test
+    public void computedSizeReachesStackDepthTwo() {
+        // The size n * 2 puts two values on the stack before the multiply collapses them; the
+        // newarray itself only ever holds the single resulting length, so the peak is two.
+        var res = toJasmin(clazz("""
+                    .method public make(n.i32).array.i32 {
+                        s0.i32 :=.i32 n.i32 *.i32 2.i32;
+                        t.array.i32 :=.array.i32 new(array, s0.i32).array.i32;
+                        a.array.i32 :=.array.i32 t.array.i32;
+                        ret.array.i32 a.array.i32;
+                    }
+                """));
+        assertEquals("computing the size needs a stack depth of two", 2, limitStack(res, "make"));
+    }
 }
