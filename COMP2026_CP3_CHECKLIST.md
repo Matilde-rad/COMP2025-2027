@@ -102,8 +102,8 @@ This section lists a set of tasks that work as guidelines for the development. Y
 - [x] Conditional instructions
 - [x] While Loops
 - [x] Return statements
-- [ ] When appropriate, replace load and store instructions (e.g., `iload x`) with lower cost alternatives (e.g., `iload_x`, `istore_x`, `astore_x`, `aload_x`)
-- [ ] When appropriate, replace branch statements that use two values (e.g., `if_icmplt`) with branch statements that compare against zero (e.g., `iflt`, `ifne`)
+- [x] When appropriate, replace load and store instructions (e.g., `iload x`) with lower cost alternatives (e.g., `iload_x`, `istore_x`, `astore_x`, `aload_x`)
+- [x] When appropriate, replace branch statements that use two values (e.g., `if_icmplt`) with branch statements that compare against zero (e.g., `iflt`, `ifne`)
 
 ### 2.1.3 Entities and Operations
 
