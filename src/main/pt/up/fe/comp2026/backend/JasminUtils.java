@@ -24,8 +24,11 @@ public class JasminUtils {
         // Build imports table
         fullClassnames = new HashMap<>();
 
+        var currentClassInternalName = ollirResult.getOllirClass().getClassFullyQualifiedName().replace('.', '/');
+
         // Predefined classnames
-        fullClassnames.put("this", ollirResult.getOllirClass().getClassName());
+        fullClassnames.put("this", currentClassInternalName);
+        fullClassnames.put(ollirResult.getOllirClass().getClassName(), currentClassInternalName);
         // This will be get caught as STRING OLLIR element type.
         // And classes cannot be named String, since it is an OLLIR reserved keyword
         //imports.put("String", "java/lang/String");
@@ -60,10 +63,15 @@ public class JasminUtils {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
                 case BOOLEAN -> "Z";
+                case STRING -> "Ljava/lang/String;";
                 case VOID -> "V";
                 default ->
                         throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
             };
+        }
+
+        if (type instanceof ClassType classType) {
+            return "L" + getFullClassName(classType.getName()) + ";";
         }
 
         throw new RuntimeException("Not implemented for element type '" + type + "'");
