@@ -6,6 +6,7 @@ import org.specs.comp.ollir.tree.TreeNode;
 import org.specs.comp.ollir.type.ArrayType;
 import org.specs.comp.ollir.type.BuiltinKind;
 import org.specs.comp.ollir.type.BuiltinType;
+import org.specs.comp.ollir.type.Type;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp2026.optimization.OptUtils;
@@ -172,6 +173,13 @@ public class JasminGenerator {
                     .collect(Collectors.joining(NL + TAB, TAB, NL));
 
             bodyCode.append(instCode);
+
+            // A call used as a statement (its result unused, never assigned or
+            // returned) leaves its return value on the stack. Discard it so the
+            // stack is back at baseline between statements, as the JVM expects.
+            if (inst instanceof CallInstruction call && !isVoid(call.getReturnType())) {
+                bodyCode.append(TAB).append("pop").append(NL);
+            }
         }
 
         // OLLIR leaves the trailing return implicit for void methods (the
@@ -220,6 +228,10 @@ public class JasminGenerator {
     // var-table entries that never occupy a slot do not inflate the limit.
     private void useRegister(Descriptor reg) {
         maxLocalRegister = Math.max(maxLocalRegister, reg.getVirtualReg());
+    }
+
+    private boolean isVoid(Type type) {
+        return type instanceof BuiltinType builtin && builtin.getKind() == BuiltinKind.VOID;
     }
 
     // Maximum operand stack depth a method needs. Each top-level OLLIR
@@ -410,26 +422,33 @@ public class JasminGenerator {
 
         var code = new StringBuilder();
 
-        switch (binaryOp.getOperation().getOpType()) {
-            case ADD, SUB, MUL, DIV -> {
-                code.append(apply(binaryOp.getLeftOperand()));
-                code.append(apply(binaryOp.getRightOperand()));
+        // load values on the left and on the right
+        code.append(apply(binaryOp.getLeftOperand()));
+        code.append(apply(binaryOp.getRightOperand()));
 
-                var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
-                var op = switch (binaryOp.getOperation().getOpType()) {
-                    case ADD -> "add";
-                    case SUB -> "sub";
-                    case MUL -> "mul";
-                    case DIV -> "div";
-                    default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
-                };
+        var opType = binaryOp.getOperation().getOpType();
 
-                code.append(typePrefix).append(op).append(NL);
-            }
-            case LTH -> code.append(generateComparison(binaryOp.getLeftOperand(), binaryOp.getRightOperand(), "if_icmplt"));
-            case EQ -> code.append(generateComparison(binaryOp.getLeftOperand(), binaryOp.getRightOperand(), "if_icmpeq"));
-            default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
+        // A comparison has no single bytecode: it consumes both operands with a
+        // conditional branch and materializes a 0/1 boolean. Handle it apart from
+        // the arithmetic operators, which map directly to one instruction.
+        var comparisonBranch = comparisonBranch(opType);
+        if (comparisonBranch != null) {
+            code.append(generateComparison(comparisonBranch));
+            return code.toString();
         }
+
+        var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
+
+        // apply operation
+        var op = switch (opType) {
+            case ADD -> "add";
+            case SUB -> "sub";
+            case MUL -> "mul";
+            case DIV -> "div";
+            default -> throw new NotImplementedException(opType);
+        };
+
+        code.append(typePrefix + op).append(NL);
 
         return code.toString();
     }
@@ -498,13 +517,29 @@ public class JasminGenerator {
         return code.toString();
     }
 
-    private String generateComparison(Element left, Element right, String branchInstruction) {
-        var trueLabel = utils.nextTemp("cmpTrue");
-        var endLabel = utils.nextTemp("cmpEnd");
+    // The branch instruction that, given a comparison's two operands on the
+    // stack, jumps when the comparison holds. Returns null for non-comparison
+    // operators, which are handled as arithmetic instead.
+    private String comparisonBranch(OperationType opType) {
+        return switch (opType) {
+            case LTH -> "if_icmplt";
+            case GTH -> "if_icmpgt";
+            case EQ -> "if_icmpeq";
+            default -> null;
+        };
+    }
 
+    // Materializes a boolean from a comparison whose two operands are already on
+    // the stack: the branch pops both and jumps when it holds, so we push 1 on
+    // that path and 0 otherwise, joining at the end label. Labels are unique per
+    // method (utils is reset in generateMethod).
+    private String generateComparison(String branchInstruction) {
         var code = new StringBuilder();
-        code.append(apply(left));
-        code.append(apply(right));
+
+        var id = utils.nextTemp("cmp");
+        var trueLabel = "true_" + id;
+        var endLabel = "end_" + id;
+
         code.append(branchInstruction).append(" ").append(trueLabel).append(NL);
         code.append("iconst_0").append(NL);
         code.append("goto ").append(endLabel).append(NL);
