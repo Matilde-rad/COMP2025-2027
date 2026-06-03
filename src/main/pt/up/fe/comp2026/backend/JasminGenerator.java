@@ -37,6 +37,10 @@ public class JasminGenerator {
 
     private Method currentMethod;
 
+    // Highest local-variable register the current method actually loads or stores,
+    // tracked as the body is generated. Reset per method.
+    private int maxLocalRegister;
+
     boolean isInsideAssignment;
 
     private final JasminUtils types;
@@ -64,6 +68,8 @@ public class JasminGenerator {
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
+        generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
+        generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
         // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
         // route array access (a[i]) to generateOperand and silently emit a plain
         // load of the array reference, producing invalid bytecode. Until array
@@ -126,6 +132,7 @@ public class JasminGenerator {
         //System.out.println("STARTING METHOD " + method.getMethodName());
         // set method
         currentMethod = method;
+        maxLocalRegister = -1;
 
         // Initialize utils, to have fresh labels
         utils = new OptUtils(null);
@@ -170,13 +177,17 @@ public class JasminGenerator {
         }
 
         // Limits, computed from the method instead of a fixed over-estimate.
-        // Locals: highest register used, plus one (registers are 0-based).
-        var limitLocals = method.getVarTable().values().stream()
-                .mapToInt(Descriptor::getVirtualReg)
-                .max()
-                .orElse(-1) + 1;
-        // Stack: deepest the operand stack gets while running the body.
-        var limitStack = computeMaxStack(bodyCode.toString());
+        // Locals: the highest register the body actually loads or stores, plus one
+        // (registers are 0-based), floored at 'this' + the parameters. We count the
+        // registers we really touch (gathered while generating the body) rather than
+        // reading the variable table, because the table can also list pseudo-operands
+        // that never occupy a slot (the class name in a static call gets a
+        // virtual register but is never loaded), which would inflate the count.
+        var reservedLocals = method.getParams().size() + (method.isStaticMethod() ? 0 : 1);
+        var limitLocals = Math.max(maxLocalRegister + 1, reservedLocals);
+        // Stack: deepest the operand stack gets while running the body, derived
+        // from the OLLIR instruction tree rather than the generated text.
+        var limitStack = computeMaxStack(method);
 
         code.append(TAB).append(".limit stack ").append(limitStack).append(NL);
         code.append(TAB).append(".limit locals ").append(limitLocals).append(NL);
@@ -191,85 +202,138 @@ public class JasminGenerator {
         return code.toString();
     }
 
-    // Walks the generated body and tracks the deepest the operand stack reaches.
-    // Each instruction has a known effect on the stack height.
-    private int computeMaxStack(String body) {
-        var current = 0;
+    // The effect a node has on the operand stack: how much it leaves behind
+    // (delta) and the highest the stack reaches while it is being evaluated
+    // (peak), both measured relative to the stack height when it starts.
+    private record StackUse(int peak, int delta) {}
+
+    // Records that the method touches a register, feeding the .limit locals count.
+    // Only registers reached this way (genuine loads/stores) are counted, so
+    // var-table entries that never occupy a slot do not inflate the limit.
+    private void useRegister(Descriptor reg) {
+        maxLocalRegister = Math.max(maxLocalRegister, reg.getVirtualReg());
+    }
+
+    // Maximum operand stack depth a method needs. Each top-level OLLIR
+    // instruction starts and ends at the method's baseline stack height, so the
+    // method's requirement is simply the deepest any single one of them reaches.
+    private int computeMaxStack(Method method) {
+        var height = 0;
         var max = 0;
-        for (var raw : StringLines.getLines(body)) {
-            current += stackDelta(raw.trim());
-            max = Math.max(max, current);
+        for (var inst : method.getInstructions()) {
+            var use = stackUse(inst);
+            // A well-formed statement leaves the stack as it found it (delta 0), so
+            // the height normally stays 0 and this is just the per-statement peak.
+            // But if codegen ever leaves a value behind, such as a call whose
+            // non-void result is unused and not popped, carrying the height forward
+            // keeps the limit safe instead of under-counting and producing a VerifyError.
+            max = Math.max(max, height + use.peak());
+            height += use.delta();
         }
         return max;
     }
 
-    // How many words an instruction pushes (+) or pops (-) from the operand stack.
-    private int stackDelta(String line) {
-        if (line.isEmpty()) {
-            return 0;
+    // Chains evaluations that run one after another on the same stack: each one
+    // starts where the previous left off, so its peak is offset by the running
+    // height. Returns the combined peak and the total left on the stack.
+    private StackUse chain(List<StackUse> parts) {
+        var peak = 0;
+        var height = 0;
+        for (var part : parts) {
+            peak = Math.max(peak, height + part.peak());
+            height += part.delta();
         }
-        var op = line.split("\\s+")[0];
-
-        // Pushes one value
-        if (op.equals("ldc") || op.startsWith("iload") || op.startsWith("aload")
-                || op.startsWith("iconst") || op.startsWith("bipush") || op.startsWith("sipush")
-                || op.equals("new") || op.equals("dup")) {
-            return 1;
-        }
-        // Pops one value
-        if (op.startsWith("istore") || op.startsWith("astore") || op.equals("pop")) {
-            return -1;
-        }
-        // Binary op: pops two, pushes one
-        if (op.equals("iadd") || op.equals("isub") || op.equals("imul")
-                || op.equals("idiv") || op.equals("irem")) {
-            return -1;
-        }
-        // Returning a value pops it; a bare 'return' leaves the stack alone
-        if (op.equals("ireturn") || op.equals("areturn")) {
-            return -1;
-        }
-        // Calls pop the receiver (except static) and the arguments, then push a
-        // non-void result.
-        if (op.equals("invokespecial") || op.equals("invokevirtual")) {
-            return -(1 + countDescriptorArgs(line)) + (returnsVoidDescriptor(line) ? 0 : 1);
-        }
-        if (op.equals("invokestatic")) {
-            return -countDescriptorArgs(line) + (returnsVoidDescriptor(line) ? 0 : 1);
-        }
-        // Labels, directives, comments: no effect
-        return 0;
+        return new StackUse(peak, height);
     }
 
-    // Counts the parameters in a method descriptor like "(ILjava/lang/String;)V".
-    private int countDescriptorArgs(String invokeLine) {
-        var open = invokeLine.indexOf('(');
-        var close = invokeLine.indexOf(')', open);
-        if (open < 0 || close < 0) {
-            return 0;
+    private StackUse stackUse(TreeNode node) {
+        // An array access loads the array reference and the index, then the
+        // aload pops both and pushes the element: a net gain of one.
+        if (node instanceof ArrayOperand array) {
+            var addressing = chain(List.of(new StackUse(1, 1), stackUse(array.getIndexOperands().get(0))));
+            return new StackUse(addressing.peak(), 1);
         }
-        var params = invokeLine.substring(open + 1, close);
-        var count = 0;
-        var i = 0;
-        while (i < params.length()) {
-            var c = params.charAt(i);
-            if (c == '[') {           // array marker, belongs to the next type
-                i++;
-            } else if (c == 'L') {    // object type runs until ';'
-                i = params.indexOf(';', i) + 1;
-                count++;
-            } else {                  // a primitive (I, Z, ...)
-                i++;
-                count++;
+        // Any other operand or literal just pushes its value.
+        if (node instanceof Element) {
+            return new StackUse(1, 1);
+        }
+        if (node instanceof SingleOpInstruction single) {
+            return stackUse(single.getSingleOperand());
+        }
+        if (node instanceof AssignInstruction assign) {
+            var value = stackUse(assign.getRhs());
+            // a[i] = v: array reference and index sit under the value, and the
+            // iastore pops all three.
+            if (assign.getDest() instanceof ArrayOperand array) {
+                var store = chain(List.of(new StackUse(1, 1), stackUse(array.getIndexOperands().get(0)), value));
+                return new StackUse(store.peak(), store.delta() - 3);
             }
+            // x = v: the value is pushed, then the store pops it.
+            return new StackUse(value.peak(), value.delta() - 1);
         }
-        return count;
+        if (node instanceof BinaryOpInstruction binary) {
+            var operands = chain(List.of(stackUse(binary.getLeftOperand()), stackUse(binary.getRightOperand())));
+            // The operator pops both operands and pushes the result.
+            return new StackUse(operands.peak(), operands.delta() - 1);
+        }
+        if (node instanceof UnaryOpInstruction unary) {
+            // Pops its single operand and pushes the result: no net change.
+            return stackUse(unary.getOperand());
+        }
+        if (node instanceof ReturnInstruction ret) {
+            if (ret.getOperand().isPresent()) {
+                var value = stackUse(ret.getOperand().get());
+                return new StackUse(value.peak(), value.delta() - 1);
+            }
+            return new StackUse(0, 0);
+        }
+        if (node instanceof GetFieldInstruction) {
+            // aload object, then getfield pops it and pushes the field value.
+            return new StackUse(1, 1);
+        }
+        if (node instanceof PutFieldInstruction put) {
+            // aload object, push value, then putfield pops both.
+            var store = chain(List.of(new StackUse(1, 1), stackUse(put.getValue())));
+            return new StackUse(store.peak(), store.delta() - 2);
+        }
+        if (node instanceof CallInstruction call) {
+            return stackUseCall(call);
+        }
+        if (node instanceof CondBranchInstruction branch) {
+            // The condition operands are pushed and then consumed by the branch,
+            // which leaves the stack back at the baseline.
+            var operands = chain(branch.getOperands().stream().map(this::stackUse).toList());
+            return new StackUse(operands.peak(), 0);
+        }
+        // Goto and anything else with no operand-stack effect.
+        return new StackUse(0, 0);
     }
 
-    // True when a method descriptor's return type (right after ')') is void.
-    private boolean returnsVoidDescriptor(String invokeLine) {
-        var close = invokeLine.indexOf(')');
-        return close >= 0 && close + 1 < invokeLine.length() && invokeLine.charAt(close + 1) == 'V';
+    private StackUse stackUseCall(CallInstruction call) {
+        // 'new C': pushes the fresh reference. 'new T[n]': pushes the sizes and
+        // the newarray pops them, leaving the array reference. Either way it
+        // contributes a single value once the sizes are evaluated.
+        if (call instanceof NewInstruction) {
+            var sizes = chain(call.getArguments().stream().map(this::stackUse).toList());
+            return new StackUse(Math.max(sizes.peak(), 1), 1);
+        }
+
+        // The receiver (absent for static calls) and the arguments are pushed in
+        // order, then the invoke pops them all and pushes the result if non-void.
+        var pushes = new ArrayList<StackUse>();
+        if (!(call instanceof InvokeStaticInstruction)) {
+            pushes.add(stackUse(call.getCaller()));
+        }
+        call.getArguments().forEach(arg -> pushes.add(stackUse(arg)));
+        var loaded = chain(pushes);
+
+        var returnsValue = !(call.getReturnType() instanceof BuiltinType builtin
+                && builtin.getKind() == BuiltinKind.VOID);
+        var result = returnsValue ? 1 : 0;
+        // The result is left on the stack after the call. For a call with no
+        // receiver and no arguments (a 0-arg static call) nothing is pushed
+        // beforehand, so that result is itself the deepest point reached.
+        return new StackUse(Math.max(loaded.peak(), result), result);
     }
 
     private String generateAssign(AssignInstruction assign) {
@@ -300,6 +364,7 @@ public class JasminGenerator {
 
             // get register
             var reg = currentMethod.getVarTable().get(operand.getName());
+            useRegister(reg);
 
             code.append(types.getStore(reg)).append(NL);
 
@@ -320,6 +385,7 @@ public class JasminGenerator {
     private String generateOperand(Operand operand) {
         // get register
         var reg = currentMethod.getVarTable().get(operand.getName());
+        useRegister(reg);
 
         return types.getLoad(reg) + NL;
     }
@@ -375,6 +441,54 @@ public class JasminGenerator {
         var returnType = types.getTypeDescriptor(call.getReturnType());
 
         code.append("invokespecial ").append(className).append("/").append(methodName)
+                .append("(").append(args).append(")").append(returnType).append(NL);
+
+        return code.toString();
+    }
+
+    private String generateInvokeVirtual(InvokeVirtualInstruction call) {
+        var code = new StringBuilder();
+
+        // Receiver first, then the arguments, left to right.
+        code.append(apply(call.getCaller()));
+        for (var arg : call.getArguments()) {
+            code.append(apply(arg));
+        }
+
+        // The dispatch class is the static type of the receiver.
+        var className = types.getClassName(call.getCaller().getType());
+        var methodName = ((LiteralElement) call.getMethodName()).getLiteral().replace("\"", "");
+
+        var args = call.getArguments().stream()
+                .map(arg -> types.getTypeDescriptor(arg.getType()))
+                .collect(Collectors.joining());
+        var returnType = types.getTypeDescriptor(call.getReturnType());
+
+        code.append("invokevirtual ").append(className).append("/").append(methodName)
+                .append("(").append(args).append(")").append(returnType).append(NL);
+
+        return code.toString();
+    }
+
+    private String generateInvokeStatic(InvokeStaticInstruction call) {
+        var code = new StringBuilder();
+
+        // Static calls take no receiver: only the arguments are loaded.
+        for (var arg : call.getArguments()) {
+            code.append(apply(arg));
+        }
+
+        // For a static call the caller operand names the target class rather
+        // than an object to load, so resolve its name through the imports.
+        var className = types.getFullClassName(((Operand) call.getCaller()).getName());
+        var methodName = ((LiteralElement) call.getMethodName()).getLiteral().replace("\"", "");
+
+        var args = call.getArguments().stream()
+                .map(arg -> types.getTypeDescriptor(arg.getType()))
+                .collect(Collectors.joining());
+        var returnType = types.getTypeDescriptor(call.getReturnType());
+
+        code.append("invokestatic ").append(className).append("/").append(methodName)
                 .append("(").append(args).append(")").append(returnType).append(NL);
 
         return code.toString();
