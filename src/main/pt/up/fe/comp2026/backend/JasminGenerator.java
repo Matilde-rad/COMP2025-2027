@@ -77,10 +77,10 @@ public class JasminGenerator {
         generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
         generators.put(NewInstruction.class, this::generateNew);
-        // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
-        // route array access (a[i]) to generateOperand and silently emit a plain
-        // load of the array reference, producing invalid bytecode. Until array
-        // access is implemented, fail loudly instead.
+        generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        // ArrayOperand extends Operand, so the dispatch map would otherwise route
+        // array access (a[i]) to generateOperand and emit a plain load of the array
+        // reference. The dedicated handler instead reads the element with iaload.
         generators.put(ArrayOperand.class, this::generateArrayOperand);
     }
 
@@ -413,10 +413,39 @@ public class JasminGenerator {
     }
 
     private String generateArrayOperand(ArrayOperand arrayOperand) {
-        // Array access (a[i]) is not generated yet. Registered explicitly so the
-        // gap surfaces as a clear error here, rather than as a VerifyError at
-        // class-load time from silently loading just the array reference.
-        throw new NotImplementedException("Jasmin generation for array access (ArrayOperand): " + arrayOperand);
+        var reg = currentMethod.getVarTable().get(arrayOperand.getName());
+        useRegister(reg);
+
+        var code = new StringBuilder();
+        // Read a[i]: load the array reference, push the index, then iaload pops both
+        // and pushes the element.
+        code.append(types.getLoad(reg)).append(NL);
+        code.append(apply(arrayOperand.getIndexOperands().get(0)));
+        code.append(arrayLoadInstruction(reg.getVarType())).append(NL);
+        return code.toString();
+    }
+
+    private String generateArrayLength(ArrayLengthInstruction call) {
+        var code = new StringBuilder();
+        // arraylength pops the array reference and pushes its length.
+        code.append(apply(call.getCaller()));
+        code.append("arraylength").append(NL);
+        return code.toString();
+    }
+
+    // The element-load opcode for an array of the given type. Java-- reads primitive
+    // arrays (int[] via iaload, boolean[] via baload); reference-element and
+    // multidimensional reads are separate tasks, so fail loudly instead of guessing.
+    private String arrayLoadInstruction(Type arrayType) {
+        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
+            return switch (builtin.getKind()) {
+                case INT32 -> "iaload";
+                case BOOLEAN -> "baload";
+                default -> throw new NotImplementedException(
+                        "Jasmin generation for reading from array of element type '" + builtin.getKind() + "'");
+            };
+        }
+        throw new NotImplementedException("Jasmin generation for reading from array of type: " + arrayType);
     }
 
 
@@ -527,6 +556,9 @@ public class JasminGenerator {
             case LTH -> "if_icmplt";
             case GTH -> "if_icmpgt";
             case EQ -> "if_icmpeq";
+            case NEQ -> "if_icmpne";
+            case LTE -> "if_icmple";
+            case GTE -> "if_icmpge";
             default -> null;
         };
     }
