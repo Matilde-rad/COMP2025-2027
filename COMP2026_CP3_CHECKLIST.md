@@ -120,9 +120,9 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Invocation of static methods
-- [ ] Invocation of instance methods
-- [ ] Invocation of new methods (without arguments)
+- [X] Invocation of static methods
+- [X] Invocation of instance methods
+- [X] Invocation of new methods (without arguments)
 
 ### 2.1.5 Arrays
 

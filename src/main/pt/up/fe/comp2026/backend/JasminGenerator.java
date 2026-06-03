@@ -6,6 +6,7 @@ import org.specs.comp.ollir.tree.TreeNode;
 import org.specs.comp.ollir.type.ArrayType;
 import org.specs.comp.ollir.type.BuiltinKind;
 import org.specs.comp.ollir.type.BuiltinType;
+import org.specs.comp.ollir.type.ClassType;
 import org.specs.comp.ollir.type.Type;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
@@ -75,6 +76,7 @@ public class JasminGenerator {
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
         generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
+        generators.put(NewInstruction.class, this::generateNew);
         // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
         // route array access (a[i]) to generateOperand and silently emit a plain
         // load of the array reference, producing invalid bytecode. Until array
@@ -621,6 +623,21 @@ public class JasminGenerator {
                 .append("(").append(args).append(")").append(returnType).append(NL);
 
         return code.toString();
+    }
+
+    private String generateNew(NewInstruction call) {
+        // Only object instantiation (new C) is handled here. OLLIR keeps the
+        // 'new' and the '<init>' as separate instructions, this one just pushes
+        // the fresh, uninitialized reference. The surrounding assignment stores
+        // it into a register, and the matching invokespecial reloads and
+        // initializes the object in place, so no 'dup' is needed here.
+        if (!(call.getReturnType() instanceof ClassType classType)) {
+            // 'new int[n]' and friends are array instantiation, a separate task.
+            throw new NotImplementedException("Jasmin generation for array instantiation: " + call);
+        }
+
+        var className = types.getFullClassName(classType.getName());
+        return "new " + className + NL;
     }
 
     private String generateReturn(ReturnInstruction returnInst) {
