@@ -132,14 +132,22 @@ public class JasminUtils {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
 
-        return prefix + "load " + value;
+        return getLoadStoreInstruction(prefix, "load", value);
     }
 
     public String getStore(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
 
-        return prefix + "store " + value;
+        return getLoadStoreInstruction(prefix, "store", value);
+    }
+
+    private String getLoadStoreInstruction(String prefix, String op, int value) {
+        if (0 <= value && value <= 3) {
+            return prefix + op + "_" + value;
+        }
+
+        return prefix + op + " " + value;
     }
 
 

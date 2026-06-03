@@ -452,21 +452,19 @@ public class JasminGenerator {
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
 
         var code = new StringBuilder();
-
-        // load values on the left and on the right
-        code.append(apply(binaryOp.getLeftOperand()));
-        code.append(apply(binaryOp.getRightOperand()));
-
         var opType = binaryOp.getOperation().getOpType();
 
         // A comparison has no single bytecode: it consumes both operands with a
         // conditional branch and materializes a 0/1 boolean. Handle it apart from
         // the arithmetic operators, which map directly to one instruction.
-        var comparisonBranch = comparisonBranch(opType);
-        if (comparisonBranch != null) {
-            code.append(generateComparison(comparisonBranch));
+        if (isComparison(opType)) {
+            code.append(generateComparison(binaryOp));
             return code.toString();
         }
+
+        // load values on the left and on the right
+        code.append(apply(binaryOp.getLeftOperand()));
+        code.append(apply(binaryOp.getRightOperand()));
 
         var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
 
@@ -520,10 +518,8 @@ public class JasminGenerator {
         }
 
         if (condition instanceof BinaryOpInstruction binaryOp
-                && binaryOp.getOperation().getOpType() == OperationType.LTH) {
-            code.append(apply(binaryOp.getLeftOperand()));
-            code.append(apply(binaryOp.getRightOperand()));
-            code.append("if_icmplt ").append(label).append(NL);
+                && isComparison(binaryOp.getOperation().getOpType())) {
+            code.append(generateComparisonJump(binaryOp, label));
             return code.toString();
         }
 
@@ -548,10 +544,7 @@ public class JasminGenerator {
         return code.toString();
     }
 
-    // The branch instruction that, given a comparison's two operands on the
-    // stack, jumps when the comparison holds. Returns null for non-comparison
-    // operators, which are handled as arithmetic instead.
-    private String comparisonBranch(OperationType opType) {
+    private boolean isComparison(OperationType opType) {
         return switch (opType) {
             case LTH -> "if_icmplt";
             case GTH -> "if_icmpgt";
@@ -567,14 +560,14 @@ public class JasminGenerator {
     // the stack: the branch pops both and jumps when it holds, so we push 1 on
     // that path and 0 otherwise, joining at the end label. Labels are unique per
     // method (utils is reset in generateMethod).
-    private String generateComparison(String branchInstruction) {
+    private String generateComparison(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
 
         var id = utils.nextTemp("cmp");
         var trueLabel = "true_" + id;
         var endLabel = "end_" + id;
 
-        code.append(branchInstruction).append(" ").append(trueLabel).append(NL);
+        code.append(generateComparisonJump(binaryOp, trueLabel));
         code.append("iconst_0").append(NL);
         code.append("goto ").append(endLabel).append(NL);
         code.append(trueLabel).append(":").append(NL);
@@ -582,6 +575,85 @@ public class JasminGenerator {
         code.append(endLabel).append(":").append(NL);
 
         return code.toString();
+    }
+
+    private String generateComparisonJump(BinaryOpInstruction binaryOp, String label) {
+        var left = binaryOp.getLeftOperand();
+        var right = binaryOp.getRightOperand();
+
+        return switch (binaryOp.getOperation().getOpType()) {
+            case LTH -> generateLessThanJump(left, right, label);
+            case GTH -> generateGreaterThanJump(left, right, label);
+            case EQ -> generateEqualsJump(left, right, label);
+            default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
+        };
+    }
+
+    private String generateLessThanJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("iflt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifgt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmplt ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateGreaterThanJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifgt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("iflt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpgt ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateEqualsJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifeq ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifeq ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpeq ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private boolean isLiteralZero(Element element) {
+        return element instanceof LiteralElement literal && "0".equals(literal.getLiteral());
     }
 
     private String generateInvokeSpecial(InvokeSpecialInstruction call) {
