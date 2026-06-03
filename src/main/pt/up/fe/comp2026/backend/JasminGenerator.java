@@ -6,6 +6,7 @@ import org.specs.comp.ollir.tree.TreeNode;
 import org.specs.comp.ollir.type.ArrayType;
 import org.specs.comp.ollir.type.BuiltinKind;
 import org.specs.comp.ollir.type.BuiltinType;
+import org.specs.comp.ollir.type.ClassType;
 import org.specs.comp.ollir.type.Type;
 import pt.up.fe.comp.jmm.ollir.OllirResult;
 import pt.up.fe.comp.jmm.report.Report;
@@ -75,10 +76,11 @@ public class JasminGenerator {
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
         generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
-        // Guard: ArrayOperand extends Operand, so the dispatch map would otherwise
-        // route array access (a[i]) to generateOperand and silently emit a plain
-        // load of the array reference, producing invalid bytecode. Until array
-        // access is implemented, fail loudly instead.
+        generators.put(NewInstruction.class, this::generateNew);
+        generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        // ArrayOperand extends Operand, so the dispatch map would otherwise route
+        // array access (a[i]) to generateOperand and emit a plain load of the array
+        // reference. The dedicated handler instead reads the element with iaload.
         generators.put(ArrayOperand.class, this::generateArrayOperand);
     }
 
@@ -411,10 +413,39 @@ public class JasminGenerator {
     }
 
     private String generateArrayOperand(ArrayOperand arrayOperand) {
-        // Array access (a[i]) is not generated yet. Registered explicitly so the
-        // gap surfaces as a clear error here, rather than as a VerifyError at
-        // class-load time from silently loading just the array reference.
-        throw new NotImplementedException("Jasmin generation for array access (ArrayOperand): " + arrayOperand);
+        var reg = currentMethod.getVarTable().get(arrayOperand.getName());
+        useRegister(reg);
+
+        var code = new StringBuilder();
+        // Read a[i]: load the array reference, push the index, then iaload pops both
+        // and pushes the element.
+        code.append(types.getLoad(reg)).append(NL);
+        code.append(apply(arrayOperand.getIndexOperands().get(0)));
+        code.append(arrayLoadInstruction(reg.getVarType())).append(NL);
+        return code.toString();
+    }
+
+    private String generateArrayLength(ArrayLengthInstruction call) {
+        var code = new StringBuilder();
+        // arraylength pops the array reference and pushes its length.
+        code.append(apply(call.getCaller()));
+        code.append("arraylength").append(NL);
+        return code.toString();
+    }
+
+    // The element-load opcode for an array of the given type. Java-- reads primitive
+    // arrays (int[] via iaload, boolean[] via baload); reference-element and
+    // multidimensional reads are separate tasks, so fail loudly instead of guessing.
+    private String arrayLoadInstruction(Type arrayType) {
+        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
+            return switch (builtin.getKind()) {
+                case INT32 -> "iaload";
+                case BOOLEAN -> "baload";
+                default -> throw new NotImplementedException(
+                        "Jasmin generation for reading from array of element type '" + builtin.getKind() + "'");
+            };
+        }
+        throw new NotImplementedException("Jasmin generation for reading from array of type: " + arrayType);
     }
 
 
@@ -515,8 +546,13 @@ public class JasminGenerator {
 
     private boolean isComparison(OperationType opType) {
         return switch (opType) {
-            case LTH, GTH, EQ -> true;
-            default -> false;
+            case LTH -> "if_icmplt";
+            case GTH -> "if_icmpgt";
+            case EQ -> "if_icmpeq";
+            case NEQ -> "if_icmpne";
+            case LTE -> "if_icmple";
+            case GTE -> "if_icmpge";
+            default -> null;
         };
     }
 
@@ -690,6 +726,62 @@ public class JasminGenerator {
         code.append("invokestatic ").append(className).append("/").append(methodName)
                 .append("(").append(args).append(")").append(returnType).append(NL);
 
+        return code.toString();
+    }
+
+    private String generateNew(NewInstruction call) {
+        var returnType = call.getReturnType();
+
+        // Object instantiation (new C). OLLIR keeps the 'new' and the '<init>' as
+        // separate instructions, this one just pushes the fresh, uninitialized
+        // reference. The surrounding assignment stores it into a register, and the
+        // matching invokespecial reloads and initializes the object in place, so no
+        // 'dup' is needed here.
+        if (returnType instanceof ClassType classType) {
+            var className = types.getFullClassName(classType.getName());
+            return "new " + className + NL;
+        }
+
+        // Array instantiation (new int[n]). Unlike object creation this is a
+        // single OLLIR instruction: the size is pushed and newarray pops it,
+        // leaving the initialized array reference for the surrounding assignment
+        // to store. No separate <init> follows.
+        if (returnType instanceof ArrayType arrayType) {
+            return generateNewArray(call, arrayType);
+        }
+
+        throw new NotImplementedException("Jasmin generation for new instruction: " + call);
+    }
+
+    private String generateNewArray(NewInstruction call, ArrayType arrayType) {
+        // Multidimensional arrays (new int[a][b]) allocate every dimension at once
+        // with multianewarray and are a separate extension task. The core case is
+        // a single dimension, carrying exactly one size.
+        if (arrayType.getNumDimensions() > 1 || call.getArguments().size() != 1) {
+            throw new NotImplementedException(
+                    "Jasmin generation for multidimensional array instantiation: " + call);
+        }
+
+        // Java-- only instantiates primitive arrays via 'new' (the grammar allows
+        // just 'new int[...]'), so newarray with the element's atype covers the
+        // language. Reference-element arrays would instead need anewarray; fail
+        // loudly until that is actually required.
+        var elementType = arrayType.getElementType();
+        if (!(elementType instanceof BuiltinType builtin)) {
+            throw new NotImplementedException(
+                    "Jasmin generation for array of reference type: " + call);
+        }
+        var atype = switch (builtin.getKind()) {
+            case INT32 -> "int";
+            case BOOLEAN -> "boolean";
+            default -> throw new NotImplementedException(
+                    "Jasmin generation for array of element type '" + builtin.getKind() + "': " + call);
+        };
+
+        var code = new StringBuilder();
+        // Push the length, then allocate the array of that size.
+        code.append(apply(call.getArguments().get(0)));
+        code.append("newarray ").append(atype).append(NL);
         return code.toString();
     }
 
