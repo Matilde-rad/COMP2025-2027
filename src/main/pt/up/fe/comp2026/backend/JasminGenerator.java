@@ -368,12 +368,12 @@ public class JasminGenerator {
             // store value in the stack in destination
             var lhs = assign.getDest();
 
-            // Storing into an array element (a[i] = x) is not generated yet. The
-            // dest is an ArrayOperand, which is also an Operand, so without this
-            // guard it would be treated as a plain register store and emit invalid
-            // bytecode. Fail loudly until array stores are implemented.
-            if (lhs instanceof ArrayOperand) {
-                throw new NotImplementedException("Jasmin generation for array element store: " + assign);
+            // Storing into an array element (a[i] = x): the dest is an ArrayOperand,
+            // which needs the array reference and index on the stack under the value,
+            // then iastore. Handle it apart from a plain register store, which the
+            // ArrayOperand would otherwise fall into (it is also an Operand).
+            if (lhs instanceof ArrayOperand arrayDest) {
+                return generateArrayStore(arrayDest, assign.getRhs());
             }
 
             // generate code for loading what's on the right
@@ -425,6 +425,20 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateArrayStore(ArrayOperand dest, Instruction value) {
+        var reg = currentMethod.getVarTable().get(dest.getName());
+        useRegister(reg);
+
+        var code = new StringBuilder();
+        // a[i] = v: load the array reference, push the index, push the value, then
+        // iastore pops all three.
+        code.append(types.getLoad(reg)).append(NL);
+        code.append(apply(dest.getIndexOperands().get(0)));
+        code.append(apply(value));
+        code.append(arrayStoreInstruction(reg.getVarType())).append(NL);
+        return code.toString();
+    }
+
     private String generateArrayLength(ArrayLengthInstruction call) {
         var code = new StringBuilder();
         // arraylength pops the array reference and pushes its length.
@@ -446,6 +460,20 @@ public class JasminGenerator {
             };
         }
         throw new NotImplementedException("Jasmin generation for reading from array of type: " + arrayType);
+    }
+
+    // The element-store opcode for an array of the given type, mirroring
+    // arrayLoadInstruction: int[] writes with iastore, boolean[] with bastore.
+    private String arrayStoreInstruction(Type arrayType) {
+        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
+            return switch (builtin.getKind()) {
+                case INT32 -> "iastore";
+                case BOOLEAN -> "bastore";
+                default -> throw new NotImplementedException(
+                        "Jasmin generation for writing to array of element type '" + builtin.getKind() + "'");
+            };
+        }
+        throw new NotImplementedException("Jasmin generation for writing to array of type: " + arrayType);
     }
 
 
