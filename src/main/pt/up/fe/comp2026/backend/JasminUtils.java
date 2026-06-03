@@ -24,11 +24,16 @@ public class JasminUtils {
         // Build imports table
         fullClassnames = new HashMap<>();
 
-        var currentClassInternalName = ollirResult.getOllirClass().getClassFullyQualifiedName().replace('.', '/');
+        // The current class resolves to its fully-qualified internal name,
+        // both under the OLLIR keyword 'this' and under its own simple name.
+        // Without the simple-name entry, a method that refers to its own class
+        // (a parameter, return, or field of that type) would emit an unqualified
+        // descriptor like LFoo; instead of Lpkg/Foo;, and the class would fail to load.
+        var thisClass = ollirResult.getOllirClass();
+        var thisClassName = thisClass.getClassFullyQualifiedName().replace('.', '/');
+        fullClassnames.put("this", thisClassName);
+        fullClassnames.put(thisClass.getClassName(), thisClassName);
 
-        // Predefined classnames
-        fullClassnames.put("this", currentClassInternalName);
-        fullClassnames.put(ollirResult.getOllirClass().getClassName(), currentClassInternalName);
         // This will be get caught as STRING OLLIR element type.
         // And classes cannot be named String, since it is an OLLIR reserved keyword
         //imports.put("String", "java/lang/String");
@@ -63,13 +68,17 @@ public class JasminUtils {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
                 case BOOLEAN -> "Z";
-                case STRING -> "Ljava/lang/String;";
                 case VOID -> "V";
-                default ->
-                        throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
+                case STRING -> "Ljava/lang/String;";
             };
         }
 
+        // [I, [[Ljava/lang/String;, ... : one '[' per dimension, then the element
+        if (type instanceof ArrayType arrayType) {
+            return "[".repeat(arrayType.getNumDimensions()) + getTypeDescriptor(arrayType.getElementType());
+        }
+
+        // a class reference: L<full/name>;
         if (type instanceof ClassType classType) {
             return "L" + getFullClassName(classType.getName()) + ";";
         }
@@ -110,7 +119,13 @@ public class JasminUtils {
 
 
     public String getModifier(AccessModifier accessModifier) {
-        return accessModifier.name().toLowerCase() + " ";
+        // jmm methods are public by default, and constructors must stay public
+        // to be instantiable, so an unspecified (DEFAULT) modifier becomes public.
+        return switch (accessModifier) {
+            case PUBLIC, DEFAULT -> "public ";
+            case PRIVATE -> "private ";
+            case PROTECTED -> "protected ";
+        };
     }
 
     public String getLoad(Descriptor reg) {
