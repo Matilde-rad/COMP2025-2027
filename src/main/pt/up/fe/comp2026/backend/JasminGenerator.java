@@ -37,6 +37,10 @@ public class JasminGenerator {
 
     private Method currentMethod;
 
+    // Highest local-variable register the current method actually loads or stores,
+    // tracked as the body is generated. Reset per method.
+    private int maxLocalRegister;
+
     boolean isInsideAssignment;
 
     private final JasminUtils types;
@@ -128,6 +132,7 @@ public class JasminGenerator {
         //System.out.println("STARTING METHOD " + method.getMethodName());
         // set method
         currentMethod = method;
+        maxLocalRegister = -1;
 
         // Initialize utils, to have fresh labels
         utils = new OptUtils(null);
@@ -172,15 +177,14 @@ public class JasminGenerator {
         }
 
         // Limits, computed from the method instead of a fixed over-estimate.
-        // Locals: highest register used, plus one (registers are 0-based). We
-        // also floor it at 'this' + the parameters, in case the var table does
-        // not list a register that the calling convention nonetheless reserves.
-        var maxReg = method.getVarTable().values().stream()
-                .mapToInt(Descriptor::getVirtualReg)
-                .max()
-                .orElse(-1);
+        // Locals: the highest register the body actually loads or stores, plus one
+        // (registers are 0-based), floored at 'this' + the parameters. We count the
+        // registers we really touch (gathered while generating the body) rather than
+        // reading the variable table, because the table can also list pseudo-operands
+        // that never occupy a slot (the class name in a static call gets a
+        // virtual register but is never loaded), which would inflate the count.
         var reservedLocals = method.getParams().size() + (method.isStaticMethod() ? 0 : 1);
-        var limitLocals = Math.max(maxReg + 1, reservedLocals);
+        var limitLocals = Math.max(maxLocalRegister + 1, reservedLocals);
         // Stack: deepest the operand stack gets while running the body, derived
         // from the OLLIR instruction tree rather than the generated text.
         var limitStack = computeMaxStack(method);
@@ -203,13 +207,28 @@ public class JasminGenerator {
     // (peak), both measured relative to the stack height when it starts.
     private record StackUse(int peak, int delta) {}
 
+    // Records that the method touches a register, feeding the .limit locals count.
+    // Only registers reached this way (genuine loads/stores) are counted, so
+    // var-table entries that never occupy a slot do not inflate the limit.
+    private void useRegister(Descriptor reg) {
+        maxLocalRegister = Math.max(maxLocalRegister, reg.getVirtualReg());
+    }
+
     // Maximum operand stack depth a method needs. Each top-level OLLIR
     // instruction starts and ends at the method's baseline stack height, so the
     // method's requirement is simply the deepest any single one of them reaches.
     private int computeMaxStack(Method method) {
+        var height = 0;
         var max = 0;
         for (var inst : method.getInstructions()) {
-            max = Math.max(max, stackUse(inst).peak());
+            var use = stackUse(inst);
+            // A well-formed statement leaves the stack as it found it (delta 0), so
+            // the height normally stays 0 and this is just the per-statement peak.
+            // But if codegen ever leaves a value behind, such as a call whose
+            // non-void result is unused and not popped, carrying the height forward
+            // keeps the limit safe instead of under-counting and producing a VerifyError.
+            max = Math.max(max, height + use.peak());
+            height += use.delta();
         }
         return max;
     }
@@ -310,7 +329,11 @@ public class JasminGenerator {
 
         var returnsValue = !(call.getReturnType() instanceof BuiltinType builtin
                 && builtin.getKind() == BuiltinKind.VOID);
-        return new StackUse(loaded.peak(), returnsValue ? 1 : 0);
+        var result = returnsValue ? 1 : 0;
+        // The result is left on the stack after the call. For a call with no
+        // receiver and no arguments (a 0-arg static call) nothing is pushed
+        // beforehand, so that result is itself the deepest point reached.
+        return new StackUse(Math.max(loaded.peak(), result), result);
     }
 
     private String generateAssign(AssignInstruction assign) {
@@ -341,6 +364,7 @@ public class JasminGenerator {
 
             // get register
             var reg = currentMethod.getVarTable().get(operand.getName());
+            useRegister(reg);
 
             code.append(types.getStore(reg)).append(NL);
 
@@ -361,6 +385,7 @@ public class JasminGenerator {
     private String generateOperand(Operand operand) {
         // get register
         var reg = currentMethod.getVarTable().get(operand.getName());
+        useRegister(reg);
 
         return types.getLoad(reg) + NL;
     }
