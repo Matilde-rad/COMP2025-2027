@@ -64,9 +64,13 @@ public class JasminGenerator {
         generators.put(Method.class, this::generateMethod);
         generators.put(AssignInstruction.class, this::generateAssign);
         generators.put(SingleOpInstruction.class, this::generateSingleOp);
+        generators.put(SingleOpCondInstruction.class, this::generateSingleOpCond);
+        generators.put(OpCondInstruction.class, this::generateOpCond);
+        generators.put(GotoInstruction.class, this::generateGoto);
         generators.put(LiteralElement.class, this::generateLiteral);
         generators.put(Operand.class, this::generateOperand);
         generators.put(BinaryOpInstruction.class, this::generateBinaryOp);
+        generators.put(UnaryOpInstruction.class, this::generateUnaryOp);
         generators.put(ReturnInstruction.class, this::generateReturn);
         generators.put(InvokeSpecialInstruction.class, this::generateInvokeSpecial);
         generators.put(InvokeVirtualInstruction.class, this::generateInvokeVirtual);
@@ -161,7 +165,11 @@ public class JasminGenerator {
 
         var bodyCode = new StringBuilder();
         for (var inst : method.getInstructions()) {
-            var instCode = StringLines.getLines(apply(inst)).stream()
+            var labelsCode = method.getLabels(inst).stream()
+                    .map(label -> label + ":" + NL)
+                    .collect(Collectors.joining());
+
+            var instCode = StringLines.getLines(labelsCode + apply(inst)).stream()
                     .collect(Collectors.joining(NL + TAB, TAB, NL));
 
             bodyCode.append(instCode);
@@ -436,6 +444,7 @@ public class JasminGenerator {
             case ADD -> "add";
             case SUB -> "sub";
             case MUL -> "mul";
+            case DIV -> "div";
             default -> throw new NotImplementedException(opType);
         };
 
@@ -444,13 +453,78 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateUnaryOp(UnaryOpInstruction unaryOp) {
+        return switch (unaryOp.getOperation().getOpType()) {
+            case LOGICAL_NOT -> generateLogicalNot(unaryOp.getOperand());
+            default -> throw new NotImplementedException(unaryOp.getOperation().getOpType());
+        };
+    }
+
+    private String generateSingleOpCond(SingleOpCondInstruction branch) {
+        return generateBranch(branch.getCondition(), branch.getLabel());
+    }
+
+    private String generateOpCond(OpCondInstruction branch) {
+        return generateBranch(branch.getCondition(), branch.getLabel());
+    }
+
+    private String generateGoto(GotoInstruction gotoInstruction) {
+        return "goto " + gotoInstruction.getLabel() + NL;
+    }
+
+    private String generateBranch(Instruction condition, String label) {
+        var code = new StringBuilder();
+
+        if (condition instanceof SingleOpInstruction singleOp) {
+            code.append(apply(singleOp.getSingleOperand()));
+            code.append("ifne ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (condition instanceof UnaryOpInstruction unaryOp
+                && unaryOp.getOperation().getOpType() == OperationType.LOGICAL_NOT) {
+            code.append(apply(unaryOp.getOperand()));
+            code.append("ifeq ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (condition instanceof BinaryOpInstruction binaryOp
+                && binaryOp.getOperation().getOpType() == OperationType.LTH) {
+            code.append(apply(binaryOp.getLeftOperand()));
+            code.append(apply(binaryOp.getRightOperand()));
+            code.append("if_icmplt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(condition));
+        code.append("ifne ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateLogicalNot(Element operand) {
+        var trueLabel = utils.nextTemp("notTrue");
+        var endLabel = utils.nextTemp("notEnd");
+
+        var code = new StringBuilder();
+        code.append(apply(operand));
+        code.append("ifeq ").append(trueLabel).append(NL);
+        code.append("iconst_0").append(NL);
+        code.append("goto ").append(endLabel).append(NL);
+        code.append(trueLabel).append(":").append(NL);
+        code.append("iconst_1").append(NL);
+        code.append(endLabel).append(":").append(NL);
+
+        return code.toString();
+    }
+
     // The branch instruction that, given a comparison's two operands on the
     // stack, jumps when the comparison holds. Returns null for non-comparison
-    // operators. Only GTH is needed here, the remaining comparisons belongs to
-    // the logicaloperators work and are left to surface as NotImplementedException.
+    // operators, which are handled as arithmetic instead.
     private String comparisonBranch(OperationType opType) {
         return switch (opType) {
+            case LTH -> "if_icmplt";
             case GTH -> "if_icmpgt";
+            case EQ -> "if_icmpeq";
             default -> null;
         };
     }

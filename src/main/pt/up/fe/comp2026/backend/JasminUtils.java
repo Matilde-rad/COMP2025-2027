@@ -33,7 +33,7 @@ public class JasminUtils {
         var thisClassName = thisClass.getClassFullyQualifiedName().replace('.', '/');
         fullClassnames.put("this", thisClassName);
         fullClassnames.put(thisClass.getClassName(), thisClassName);
-        
+
         // This will be get caught as STRING OLLIR element type.
         // And classes cannot be named String, since it is an OLLIR reserved keyword
         //imports.put("String", "java/lang/String");
