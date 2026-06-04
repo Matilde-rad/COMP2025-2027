@@ -622,6 +622,9 @@ public class JasminGenerator {
             case LTH -> generateLessThanJump(left, right, label);
             case GTH -> generateGreaterThanJump(left, right, label);
             case EQ -> generateEqualsJump(left, right, label);
+            case NEQ -> generateNotEqualsJump(left, right, label);
+            case LTE -> generateLessEqualJump(left, right, label);
+            case GTE -> generateGreaterEqualJump(left, right, label);
             default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
         };
     }
@@ -686,6 +689,69 @@ public class JasminGenerator {
         code.append(apply(left));
         code.append(apply(right));
         code.append("if_icmpeq ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateNotEqualsJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifne ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifne ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpne ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateLessEqualJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifle ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifge ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmple ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateGreaterEqualJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifge ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifle ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpge ").append(label).append(NL);
         return code.toString();
     }
 
