@@ -414,7 +414,21 @@ public class JasminGenerator {
     }
 
     private String generateLiteral(LiteralElement literal) {
+        if (literal.getType() instanceof BuiltinType builtin
+                && (builtin.getKind() == BuiltinKind.INT32 || builtin.getKind() == BuiltinKind.BOOLEAN)) {
+            try {
+                return loadInt(Integer.parseInt(literal.getLiteral())) + NL;
+            } catch (NumberFormatException ignored) {
+            }
+        }
         return "ldc " + literal.getLiteral() + NL;
+    }
+
+    private String loadInt(int val) {
+        if (val >= -1 && val <= 5) return "iconst_" + (val == -1 ? "m1" : val);
+        if (val >= Byte.MIN_VALUE && val <= Byte.MAX_VALUE) return "bipush " + val;
+        if (val >= Short.MIN_VALUE && val <= Short.MAX_VALUE) return "sipush " + val;
+        return "ldc " + val;
     }
 
     private String generateOperand(Operand operand) {
