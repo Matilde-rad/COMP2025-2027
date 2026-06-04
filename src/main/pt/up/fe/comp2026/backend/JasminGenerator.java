@@ -130,7 +130,9 @@ public class JasminGenerator {
 
         // Emit one .field directive per class field.
         for (var field : classUnit.getFields()) {
-            var accessMod = types.getModifier(field.getFieldAccessModifier()).strip();
+            // JMM fields without an explicit modifier are implicitly public.
+            var rawMod = field.getFieldAccessModifier();
+            var accessMod = rawMod == AccessModifier.DEFAULT ? "public" : types.getModifier(rawMod).strip();
             var staticMod = field.isStaticField() ? " static" : "";
             var finalMod = field.isFinalField() ? " final" : "";
             var fieldName = field.getFieldName();
