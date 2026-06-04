@@ -222,6 +222,6 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Multidimensional array instantiation
+- [X] Multidimensional array instantiation
 - [X] Reading elements from multidimensional arrays
 - [X] Writing elements to multidimensional arrays

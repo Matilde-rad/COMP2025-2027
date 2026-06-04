@@ -966,18 +966,27 @@ public class JasminGenerator {
     }
 
     private String generateNewArray(NewInstruction call, ArrayType arrayType) {
-        // Multidimensional arrays (new int[a][b]) allocate every dimension at once
-        // with multianewarray and are a separate extension task. The core case is
-        // a single dimension, carrying exactly one size.
-        if (arrayType.getNumDimensions() > 1 || call.getArguments().size() != 1) {
-            throw new NotImplementedException(
-                    "Jasmin generation for multidimensional array instantiation: " + call);
+        var sizes = call.getArguments();
+
+        var code = new StringBuilder();
+        // Push each dimension size, outermost first.
+        for (var size : sizes) {
+            code.append(apply(size));
         }
 
-        // Java-- only instantiates primitive arrays via 'new' (the grammar allows
-        // just 'new int[...]'), so newarray with the element's atype covers the
-        // language. Reference-element arrays would instead need anewarray; fail
-        // loudly until that is actually required.
+        // Multidimensional arrays (new int[a][b]) allocate every requested dimension
+        // at once: multianewarray takes the full array descriptor and the number of
+        // sizes provided, popping them and leaving the nested array reference.
+        if (arrayType.getNumDimensions() > 1) {
+            code.append("multianewarray ").append(types.getTypeDescriptor(arrayType))
+                    .append(" ").append(sizes.size()).append(NL);
+            return code.toString();
+        }
+
+        // Single dimension: Java-- only instantiates primitive arrays via 'new' (the
+        // grammar allows just 'new int[...]'), so newarray with the element's atype
+        // covers the language. Reference-element arrays would instead need anewarray;
+        // fail loudly until that is actually required.
         var elementType = arrayType.getElementType();
         if (!(elementType instanceof BuiltinType builtin)) {
             throw new NotImplementedException(
@@ -990,9 +999,6 @@ public class JasminGenerator {
                     "Jasmin generation for array of element type '" + builtin.getKind() + "': " + call);
         };
 
-        var code = new StringBuilder();
-        // Push the length, then allocate the array of that size.
-        code.append(apply(call.getArguments().get(0)));
         code.append("newarray ").append(atype).append(NL);
         return code.toString();
     }
