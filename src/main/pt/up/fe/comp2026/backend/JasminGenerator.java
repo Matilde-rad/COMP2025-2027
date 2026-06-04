@@ -385,12 +385,12 @@ public class JasminGenerator {
             // store value in the stack in destination
             var lhs = assign.getDest();
 
-            // Storing into an array element (a[i] = x) is not generated yet. The
-            // dest is an ArrayOperand, which is also an Operand, so without this
-            // guard it would be treated as a plain register store and emit invalid
-            // bytecode. Fail loudly until array stores are implemented.
-            if (lhs instanceof ArrayOperand) {
-                throw new NotImplementedException("Jasmin generation for array element store: " + assign);
+            // Storing into an array element (a[i] = x): the dest is an ArrayOperand,
+            // which needs the array reference and index on the stack under the value,
+            // then iastore. Handle it apart from a plain register store, which the
+            // ArrayOperand would otherwise fall into (it is also an Operand).
+            if (lhs instanceof ArrayOperand arrayDest) {
+                return generateArrayStore(arrayDest, assign.getRhs());
             }
 
             // Assume Operand
@@ -502,6 +502,20 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateArrayStore(ArrayOperand dest, Instruction value) {
+        var reg = currentMethod.getVarTable().get(dest.getName());
+        useRegister(reg);
+
+        var code = new StringBuilder();
+        // a[i] = v: load the array reference, push the index, push the value, then
+        // iastore pops all three.
+        code.append(types.getLoad(reg)).append(NL);
+        code.append(apply(dest.getIndexOperands().get(0)));
+        code.append(apply(value));
+        code.append(arrayStoreInstruction(reg.getVarType())).append(NL);
+        return code.toString();
+    }
+
     private String generateArrayLength(ArrayLengthInstruction call) {
         var code = new StringBuilder();
         // arraylength pops the array reference and pushes its length.
@@ -543,15 +557,42 @@ public class JasminGenerator {
     // arrays (int[] via iaload, boolean[] via baload); reference-element and
     // multidimensional reads are separate tasks, so fail loudly instead of guessing.
     private String arrayLoadInstruction(Type arrayType) {
-        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
+        return arrayElementOpcode(arrayType, false);
+    }
+
+    // The element-store opcode for an array of the given type, mirroring
+    // arrayLoadInstruction: int[] writes with iastore, boolean[] with bastore.
+    private String arrayStoreInstruction(Type arrayType) {
+        return arrayElementOpcode(arrayType, true);
+    }
+
+    // The element load/store opcode for an array, chosen from its element type:
+    // int[] uses iaload/iastore and boolean[] uses baload/bastore, while an array
+    // whose elements are themselves references uses aaload/aastore. OLLIR keeps a
+    // multidimensional array as a single flat ArrayType (int[][] is dimensions=2,
+    // element i32), so a dimension count above one means one access still yields an
+    // array, a reference; object-element arrays are references the same way.
+    private String arrayElementOpcode(Type arrayType, boolean store) {
+        if (!(arrayType instanceof ArrayType array)) {
+            throw new NotImplementedException("Jasmin generation for array access on non-array type: " + arrayType);
+        }
+        // Indexing a multidimensional array yields a sub-array: a reference.
+        if (array.getNumDimensions() > 1) {
+            return store ? "aastore" : "aaload";
+        }
+        var element = array.getElementType();
+        if (element instanceof BuiltinType builtin) {
             return switch (builtin.getKind()) {
-                case INT32 -> "iaload";
-                case BOOLEAN -> "baload";
-                default -> throw new NotImplementedException(
-                        "Jasmin generation for reading from array of element type '" + builtin.getKind() + "'");
+                case INT32 -> store ? "iastore" : "iaload";
+                case BOOLEAN -> store ? "bastore" : "baload";
+                // String is a reference element, loaded/stored like any object.
+                case STRING -> store ? "aastore" : "aaload";
+                case VOID -> throw new NotImplementedException(
+                        "Jasmin generation for array of element type '" + builtin.getKind() + "'");
             };
         }
-        throw new NotImplementedException("Jasmin generation for reading from array of type: " + arrayType);
+        // A single-dimension array whose element is a class reference.
+        return store ? "aastore" : "aaload";
     }
 
 
@@ -927,18 +968,27 @@ public class JasminGenerator {
     }
 
     private String generateNewArray(NewInstruction call, ArrayType arrayType) {
-        // Multidimensional arrays (new int[a][b]) allocate every dimension at once
-        // with multianewarray and are a separate extension task. The core case is
-        // a single dimension, carrying exactly one size.
-        if (arrayType.getNumDimensions() > 1 || call.getArguments().size() != 1) {
-            throw new NotImplementedException(
-                    "Jasmin generation for multidimensional array instantiation: " + call);
+        var sizes = call.getArguments();
+
+        var code = new StringBuilder();
+        // Push each dimension size, outermost first.
+        for (var size : sizes) {
+            code.append(apply(size));
         }
 
-        // Java-- only instantiates primitive arrays via 'new' (the grammar allows
-        // just 'new int[...]'), so newarray with the element's atype covers the
-        // language. Reference-element arrays would instead need anewarray; fail
-        // loudly until that is actually required.
+        // Multidimensional arrays (new int[a][b]) allocate every requested dimension
+        // at once: multianewarray takes the full array descriptor and the number of
+        // sizes provided, popping them and leaving the nested array reference.
+        if (arrayType.getNumDimensions() > 1) {
+            code.append("multianewarray ").append(types.getTypeDescriptor(arrayType))
+                    .append(" ").append(sizes.size()).append(NL);
+            return code.toString();
+        }
+
+        // Single dimension: Java-- only instantiates primitive arrays via 'new' (the
+        // grammar allows just 'new int[...]'), so newarray with the element's atype
+        // covers the language. Reference-element arrays would instead need anewarray;
+        // fail loudly until that is actually required.
         var elementType = arrayType.getElementType();
         if (!(elementType instanceof BuiltinType builtin)) {
             throw new NotImplementedException(
@@ -951,9 +1001,6 @@ public class JasminGenerator {
                     "Jasmin generation for array of element type '" + builtin.getKind() + "': " + call);
         };
 
-        var code = new StringBuilder();
-        // Push the length, then allocate the array of that size.
-        code.append(apply(call.getArguments().get(0)));
         code.append("newarray ").append(atype).append(NL);
         return code.toString();
     }

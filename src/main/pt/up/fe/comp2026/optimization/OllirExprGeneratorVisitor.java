@@ -333,21 +333,32 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private OllirExprResult visitNewIntArrayExpr(JmmNode node, Void unused) {
-        var sizeDim = node.getChildren().stream()
+        // One sized dimension per allocated level, in source order (outermost first):
+        // new int[a][b] carries both sizes so multidimensional allocation keeps them all.
+        var sizeExprs = node.getChildren().stream()
                 .filter(SIZED_DIMENSION::check)
-                .findFirst()
-                .orElseThrow(() -> new RuntimeException("Expected at least one sized dimension in new int array."));
-
-        var sizeExpr = visit(sizeDim.getChild(0));
+                .map(dim -> visit(dim.getChild(0)))
+                .toList();
+        if (sizeExprs.isEmpty()) {
+            throw new RuntimeException("Expected at least one sized dimension in new int array.");
+        }
 
         JmmType arrayType = types.getExprType(node);
         String ollirType = ollirTypes.toOllirType(arrayType);
         String temp = ollirTypes.nextTemp() + ollirType;
 
         StringBuilder computation = new StringBuilder();
-        computation.append(sizeExpr.getComputation());
+        StringBuilder sizes = new StringBuilder();
+        for (int i = 0; i < sizeExprs.size(); i++) {
+            computation.append(sizeExprs.get(i).getComputation());
+            if (i > 0) {
+                sizes.append(", ");
+            }
+            sizes.append(sizeExprs.get(i).getCode());
+        }
+
         computation.append(temp).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
-                .append("new(array, ").append(sizeExpr.getCode()).append(")")
+                .append("new(array, ").append(sizes).append(")")
                 .append(ollirType).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
@@ -492,7 +503,10 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private String toArrayBase(String code) {
-        int arrayTypeIndex = code.lastIndexOf(".array");
+        // Strip the type suffix to leave just the operand name. The type starts at
+        // the FIRST '.array': a multidimensional operand like a.array.array.i32 must
+        // reduce to 'a', so lastIndexOf would wrongly keep the inner '.array' levels.
+        int arrayTypeIndex = code.indexOf(".array");
         if (arrayTypeIndex < 0) {
             return code;
         }
