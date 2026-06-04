@@ -136,7 +136,7 @@ public class JasminGenerator {
             var fieldName = field.getFieldName();
             var fieldType = types.getTypeDescriptor(field.getFieldType());
             code.append(".field ").append(accessMod).append(staticMod).append(finalMod)
-                    .append(" ").append(fieldName).append(" ").append(fieldType).append(NL);
+                    .append(" '").append(fieldName).append("' ").append(fieldType).append(NL);
         }
 
         // Generate every method, the constructor (<init>) included. Its body
@@ -159,8 +159,10 @@ public class JasminGenerator {
 
         var code = new StringBuilder();
 
-        // Access modifier (public / private / protected) read from the OLLIR.
-        var modifier = types.getModifier(method.getMethodAccessModifier());
+        // Constructors must always be public; regular methods use the OLLIR modifier.
+        var modifier = method.getMethodName().equals("<init>")
+                ? "public "
+                : types.getModifier(method.getMethodAccessModifier());
 
         var staticMod = method.isStaticMethod() ? "static " : "";
 
