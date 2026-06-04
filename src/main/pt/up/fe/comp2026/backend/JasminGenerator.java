@@ -826,6 +826,11 @@ public class JasminGenerator {
         // loads with 'aload'
         code.append(apply(call.getCaller()));
 
+        // Load the constructor arguments left to right.
+        for (var arg : call.getArguments()) {
+            code.append(apply(arg));
+        }
+
         // The <init> belongs to the caller's class
         var className = types.getClassName(call.getCaller().getType());
 
