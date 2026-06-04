@@ -78,6 +78,8 @@ public class JasminGenerator {
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
         generators.put(NewInstruction.class, this::generateNew);
         generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        generators.put(GetFieldInstruction.class, this::generateGetField);
+        generators.put(PutFieldInstruction.class, this::generatePutField);
         // ArrayOperand extends Operand, so the dispatch map would otherwise route
         // array access (a[i]) to generateOperand and emit a plain load of the array
         // reference. The dedicated handler instead reads the element with iaload.
@@ -125,6 +127,17 @@ public class JasminGenerator {
         var fullSuperClass = superClass == null ? "java/lang/Object" : types.getFullClassName(superClass);
 
         code.append(".super ").append(fullSuperClass).append(NL);
+
+        // Emit one .field directive per class field.
+        for (var field : classUnit.getFields()) {
+            var accessMod = types.getModifier(field.getFieldAccessModifier()).strip();
+            var staticMod = field.isStaticField() ? " static" : "";
+            var finalMod = field.isFinalField() ? " final" : "";
+            var fieldName = field.getFieldName();
+            var fieldType = types.getTypeDescriptor(field.getFieldType());
+            code.append(".field ").append(accessMod).append(staticMod).append(finalMod)
+                    .append(" ").append(fieldName).append(" ").append(fieldType).append(NL);
+        }
 
         // Generate every method, the constructor (<init>) included. Its body
         // comes from walking its OLLIR instructions, same as any method.
@@ -433,6 +446,35 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateGetField(GetFieldInstruction getField) {
+        var code = new StringBuilder();
+        code.append(apply(getField.getObject()));
+
+        var className = types.getClassName(getField.getObject().getType());
+        var fieldName = getField.getField().getName();
+        var fieldType = types.getTypeDescriptor(getField.getField().getType());
+
+        code.append("getfield ").append(className).append("/").append(fieldName)
+                .append(" ").append(fieldType).append(NL);
+
+        return code.toString();
+    }
+
+    private String generatePutField(PutFieldInstruction putField) {
+        var code = new StringBuilder();
+        code.append(apply(putField.getObject()));
+        code.append(apply(putField.getValue()));
+
+        var className = types.getClassName(putField.getObject().getType());
+        var fieldName = putField.getField().getName();
+        var fieldType = types.getTypeDescriptor(putField.getField().getType());
+
+        code.append("putfield ").append(className).append("/").append(fieldName)
+                .append(" ").append(fieldType).append(NL);
+
+        return code.toString();
+    }
+
     // The element-load opcode for an array of the given type. Java-- reads primitive
     // arrays (int[] via iaload, boolean[] via baload); reference-element and
     // multidimensional reads are separate tasks, so fail loudly instead of guessing.
@@ -546,13 +588,8 @@ public class JasminGenerator {
 
     private boolean isComparison(OperationType opType) {
         return switch (opType) {
-            case LTH -> "if_icmplt";
-            case GTH -> "if_icmpgt";
-            case EQ -> "if_icmpeq";
-            case NEQ -> "if_icmpne";
-            case LTE -> "if_icmple";
-            case GTE -> "if_icmpge";
-            default -> null;
+            case LTH, GTH, EQ, NEQ, LTE, GTE -> true;
+            default -> false;
         };
     }
 
