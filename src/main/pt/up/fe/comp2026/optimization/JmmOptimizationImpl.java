@@ -39,7 +39,9 @@ public class JmmOptimizationImpl implements JmmOptimization {
     public JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult) {
 
         if (ConfigOptions.getOptimize(semanticsResult.config())) {
-            BranchElimination.apply(semanticsResult.getRootNode());
+            var root = semanticsResult.getRootNode();
+            ConstantFolding.apply(root);
+            BranchElimination.apply(root);
         }
         return semanticsResult;
     }
