@@ -63,8 +63,14 @@ public class ConstantPropagation {
         if (RETURN_STMT.check(stmt)) {
             return stmt.getNumChildren() > 0 && propagateInExpr(stmt.getChild(0), consts);
         }
-        if (isControlFlow(stmt)) {
-            return processControlFlow(stmt, consts, locals);
+        if (IF_ELSE_STMT.check(stmt)) {
+            return processIf(stmt, consts, locals, true);
+        }
+        if (IF_STMT.check(stmt)) {
+            return processIf(stmt, consts, locals, false);
+        }
+        if (WHILE_STMT.check(stmt) || DO_WHILE_STMT.check(stmt) || FOR_STMT.check(stmt)) {
+            return processLoop(stmt, consts, locals);
         }
         if (BLOCK_STMT.check(stmt)) {
             boolean changed = false;
@@ -79,11 +85,6 @@ public class ConstantPropagation {
             changed |= propagateInExpr(child, consts);
         }
         return changed;
-    }
-
-    private static boolean isControlFlow(JmmNode stmt) {
-        return IF_ELSE_STMT.check(stmt) || IF_STMT.check(stmt)
-                || WHILE_STMT.check(stmt) || DO_WHILE_STMT.check(stmt) || FOR_STMT.check(stmt);
     }
 
     private static boolean processAssign(JmmNode stmt, Map<String, JmmNode> consts, Set<String> locals) {
@@ -111,7 +112,28 @@ public class ConstantPropagation {
     }
 
 
-    private static boolean processControlFlow(JmmNode stmt, Map<String, JmmNode> consts, Set<String> locals) {
+    // Walk each branch with its own copy of what we know; afterwards a constant
+    // only survives if both paths ended up agreeing on the same literal.
+    private static boolean processIf(JmmNode stmt, Map<String, JmmNode> consts, Set<String> locals, boolean hasElse) {
+        boolean changed = propagateInExpr(stmt.getChild(0), consts);
+
+        Map<String, JmmNode> thenMap = new HashMap<>(consts);
+        changed |= processStmt(stmt.getChild(1), thenMap, locals);
+
+        // no else means the else path leaves everything as it was
+        Map<String, JmmNode> elseMap = new HashMap<>(consts);
+        if (hasElse) {
+            changed |= processStmt(stmt.getChild(2), elseMap, locals);
+        }
+
+        consts.clear();
+        consts.putAll(intersect(thenMap, elseMap));
+        return changed;
+    }
+
+    // A loop body can run any number of times, so whatever it assigns can't be
+    // trusted as constant across it; drop those, then push what survives inside.
+    private static boolean processLoop(JmmNode stmt, Map<String, JmmNode> consts, Set<String> locals) {
         for (String assigned : assignedVars(stmt)) {
             consts.remove(assigned);
         }
@@ -159,6 +181,22 @@ public class ConstantPropagation {
 
     private static boolean isLiteral(JmmNode node) {
         return INTEGER_LITERAL.check(node) || BOOLEAN_LITERAL.check(node);
+    }
+
+    // keep only the entries both maps share with the exact same literal
+    private static Map<String, JmmNode> intersect(Map<String, JmmNode> a, Map<String, JmmNode> b) {
+        Map<String, JmmNode> merged = new HashMap<>();
+        for (var entry : a.entrySet()) {
+            JmmNode other = b.get(entry.getKey());
+            if (other != null && sameLiteral(entry.getValue(), other)) {
+                merged.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return merged;
+    }
+
+    private static boolean sameLiteral(JmmNode a, JmmNode b) {
+        return a.getKind().equals(b.getKind()) && a.get("value").equals(b.get("value"));
     }
 
     private ConstantPropagation() { }
