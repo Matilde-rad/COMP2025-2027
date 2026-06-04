@@ -47,6 +47,7 @@ public class JmmOptimizationImpl implements JmmOptimization {
                 changed = ConstantFolding.apply(root);
                 changed |= ConstantPropagation.apply(root);
                 changed |= BranchElimination.apply(root);
+                changed |= DeadCodeElimination.apply(root);
             }
         }
         return semanticsResult;
