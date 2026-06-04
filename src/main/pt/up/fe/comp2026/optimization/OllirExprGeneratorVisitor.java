@@ -444,9 +444,14 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(", \"").append(methodName).append("\"");
 
         for (int i = 1; i < node.getNumChildren(); i++) {
-            var argExpr = visit(node.getChild(i));
+            var argNode = node.getChild(i);
+            var argExpr = visit(argNode);
             computation.append(argExpr.getComputation());
-            invokeCode.append(", ").append(argExpr.getCode());
+            String argCode = argExpr.getCode();
+            if (!isStaticCall && isThisArgument(argNode) && !receiverIsCurrentClass(callerNode)) {
+                argCode = widenThisToSuperclass(argCode, computation);
+            }
+            invokeCode.append(", ").append(argCode);
         }
 
         JmmType retType = types.getExprType(node);
@@ -463,6 +468,29 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(invokeCode).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
+    }
+ private boolean isThisArgument(JmmNode node) {
+        if (PARENTHESIS_EXPR.check(node)) {
+            return isThisArgument(node.getChild(0));
+        }
+        return THIS_EXPR.check(node);
+    }
+
+    private boolean receiverIsCurrentClass(JmmNode callerNode) {
+        JmmType receiverType = types.getExprType(callerNode);
+        return ollirTypes.toOllirType(receiverType).equals("." + table.getClassName());
+    }
+
+    private String widenThisToSuperclass(String thisCode, StringBuilder computation) {
+        String superName = table.getSuper();
+        if (superName == null || superName.isBlank()) {
+            superName = "Object";
+        }
+        String superType = "." + superName;
+        String coerced = ollirTypes.nextTemp() + superType;
+        computation.append(coerced).append(SPACE).append(ASSIGN).append(superType).append(SPACE)
+                .append(thisCode).append(END_STMT);
+        return coerced;
     }
 
     private OllirExprResult visitImplicitCallExpr(JmmNode node, Void unused) {
