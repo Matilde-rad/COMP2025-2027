@@ -216,7 +216,7 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Correctly generate Jasmin code corresponding to array initializers
+- [X] Correctly generate Jasmin code corresponding to array initializers
 
 **Multidimensional Arrays**
 
