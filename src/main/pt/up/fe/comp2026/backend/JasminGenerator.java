@@ -78,6 +78,8 @@ public class JasminGenerator {
         generators.put(InvokeStaticInstruction.class, this::generateInvokeStatic);
         generators.put(NewInstruction.class, this::generateNew);
         generators.put(ArrayLengthInstruction.class, this::generateArrayLength);
+        generators.put(GetFieldInstruction.class, this::generateGetField);
+        generators.put(PutFieldInstruction.class, this::generatePutField);
         // ArrayOperand extends Operand, so the dispatch map would otherwise route
         // array access (a[i]) to generateOperand and emit a plain load of the array
         // reference. The dedicated handler instead reads the element with iaload.
@@ -126,6 +128,17 @@ public class JasminGenerator {
 
         code.append(".super ").append(fullSuperClass).append(NL);
 
+        // Emit one .field directive per class field.
+        for (var field : classUnit.getFields()) {
+            var accessMod = types.getModifier(field.getFieldAccessModifier()).strip();
+            var staticMod = field.isStaticField() ? " static" : "";
+            var finalMod = field.isFinalField() ? " final" : "";
+            var fieldName = field.getFieldName();
+            var fieldType = types.getTypeDescriptor(field.getFieldType());
+            code.append(".field ").append(accessMod).append(staticMod).append(finalMod)
+                    .append(" '").append(fieldName).append("' ").append(fieldType).append(NL);
+        }
+
         // Generate every method, the constructor (<init>) included. Its body
         // comes from walking its OLLIR instructions, same as any method.
         for (var method : ollirResult.getOllirClass().getMethods()) {
@@ -146,8 +159,10 @@ public class JasminGenerator {
 
         var code = new StringBuilder();
 
-        // Access modifier (public / private / protected) read from the OLLIR.
-        var modifier = types.getModifier(method.getMethodAccessModifier());
+        // Constructors must always be public; regular methods use the OLLIR modifier.
+        var modifier = method.getMethodName().equals("<init>")
+                ? "public "
+                : types.getModifier(method.getMethodAccessModifier());
 
         var staticMod = method.isStaticMethod() ? "static " : "";
 
@@ -376,16 +391,21 @@ public class JasminGenerator {
                 return generateArrayStore(arrayDest, assign.getRhs());
             }
 
-            // generate code for loading what's on the right
-            code.append(apply(assign.getRhs()));
-
-
             // Assume Operand
             var operand = (Operand) lhs;
 
-
             // get register
             var reg = currentMethod.getVarTable().get(operand.getName());
+
+            // iinc updates the local variable in place without touching the stack.
+            var iinc = tryGenerateIinc(operand, reg, assign.getRhs());
+            if (iinc.isPresent()) {
+                useRegister(reg);
+                return iinc.get();
+            }
+
+            // generate code for loading what's on the right
+            code.append(apply(assign.getRhs()));
             useRegister(reg);
 
             code.append(types.getStore(reg)).append(NL);
@@ -396,12 +416,67 @@ public class JasminGenerator {
         }
     }
 
+    private Optional<String> tryGenerateIinc(Operand dest, Descriptor destReg, Instruction rhs) {
+        if (!(destReg.getVarType() instanceof BuiltinType builtin)
+                || builtin.getKind() != BuiltinKind.INT32) return Optional.empty();
+        if (!(rhs instanceof BinaryOpInstruction binary)) return Optional.empty();
+
+        var opType = binary.getOperation().getOpType();
+        if (opType != OperationType.ADD && opType != OperationType.SUB) return Optional.empty();
+
+        var left = binary.getLeftOperand();
+        var right = binary.getRightOperand();
+        var varName = dest.getName();
+
+        if (opType == OperationType.ADD) {
+            if (left instanceof Operand lOp && lOp.getName().equals(varName)
+                    && right instanceof LiteralElement rLit) {
+                return iincInstruction(destReg, rLit.getLiteral(), 1);
+            }
+            if (right instanceof Operand rOp && rOp.getName().equals(varName)
+                    && left instanceof LiteralElement lLit) {
+                return iincInstruction(destReg, lLit.getLiteral(), 1);
+            }
+        } else {
+            // SUB is not commutative: only b = b - c qualifies, not b = c - b
+            if (left instanceof Operand lOp && lOp.getName().equals(varName)
+                    && right instanceof LiteralElement rLit) {
+                return iincInstruction(destReg, rLit.getLiteral(), -1);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<String> iincInstruction(Descriptor reg, String literal, int sign) {
+        try {
+            int inc = Integer.parseInt(literal) * sign;
+            if (inc >= -128 && inc <= 127) {
+                return Optional.of("iinc " + reg.getVirtualReg() + " " + inc + NL);
+            }
+        } catch (NumberFormatException ignored) {}
+        return Optional.empty();
+    }
+
     private String generateSingleOp(SingleOpInstruction singleOp) {
         return apply(singleOp.getSingleOperand());
     }
 
     private String generateLiteral(LiteralElement literal) {
+        if (literal.getType() instanceof BuiltinType builtin
+                && (builtin.getKind() == BuiltinKind.INT32 || builtin.getKind() == BuiltinKind.BOOLEAN)) {
+            try {
+                return loadInt(Integer.parseInt(literal.getLiteral())) + NL;
+            } catch (NumberFormatException ignored) {
+            }
+        }
         return "ldc " + literal.getLiteral() + NL;
+    }
+
+    private String loadInt(int val) {
+        if (val >= -1 && val <= 5) return "iconst_" + (val == -1 ? "m1" : val);
+        if (val >= Byte.MIN_VALUE && val <= Byte.MAX_VALUE) return "bipush " + val;
+        if (val >= Short.MIN_VALUE && val <= Short.MAX_VALUE) return "sipush " + val;
+        return "ldc " + val;
     }
 
     private String generateOperand(Operand operand) {
@@ -447,6 +522,35 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateGetField(GetFieldInstruction getField) {
+        var code = new StringBuilder();
+        code.append(apply(getField.getObject()));
+
+        var className = types.getClassName(getField.getObject().getType());
+        var fieldName = getField.getField().getName();
+        var fieldType = types.getTypeDescriptor(getField.getField().getType());
+
+        code.append("getfield ").append(className).append("/").append(fieldName)
+                .append(" ").append(fieldType).append(NL);
+
+        return code.toString();
+    }
+
+    private String generatePutField(PutFieldInstruction putField) {
+        var code = new StringBuilder();
+        code.append(apply(putField.getObject()));
+        code.append(apply(putField.getValue()));
+
+        var className = types.getClassName(putField.getObject().getType());
+        var fieldName = putField.getField().getName();
+        var fieldType = types.getTypeDescriptor(putField.getField().getType());
+
+        code.append("putfield ").append(className).append("/").append(fieldName)
+                .append(" ").append(fieldType).append(NL);
+
+        return code.toString();
+    }
+
     // The element-load opcode for an array of the given type. Java-- reads primitive
     // arrays (int[] via iaload, boolean[] via baload); reference-element and
     // multidimensional reads are separate tasks, so fail loudly instead of guessing.
@@ -480,21 +584,19 @@ public class JasminGenerator {
     private String generateBinaryOp(BinaryOpInstruction binaryOp) {
 
         var code = new StringBuilder();
-
-        // load values on the left and on the right
-        code.append(apply(binaryOp.getLeftOperand()));
-        code.append(apply(binaryOp.getRightOperand()));
-
         var opType = binaryOp.getOperation().getOpType();
 
         // A comparison has no single bytecode: it consumes both operands with a
         // conditional branch and materializes a 0/1 boolean. Handle it apart from
         // the arithmetic operators, which map directly to one instruction.
-        var comparisonBranch = comparisonBranch(opType);
-        if (comparisonBranch != null) {
-            code.append(generateComparison(comparisonBranch));
+        if (isComparison(opType)) {
+            code.append(generateComparison(binaryOp));
             return code.toString();
         }
+
+        // load values on the left and on the right
+        code.append(apply(binaryOp.getLeftOperand()));
+        code.append(apply(binaryOp.getRightOperand()));
 
         var typePrefix = types.getTypePrefix(binaryOp.getOperation().getTypeInfo());
 
@@ -504,6 +606,7 @@ public class JasminGenerator {
             case SUB -> "sub";
             case MUL -> "mul";
             case DIV -> "div";
+            case REM -> "rem";
             default -> throw new NotImplementedException(opType);
         };
 
@@ -548,10 +651,8 @@ public class JasminGenerator {
         }
 
         if (condition instanceof BinaryOpInstruction binaryOp
-                && binaryOp.getOperation().getOpType() == OperationType.LTH) {
-            code.append(apply(binaryOp.getLeftOperand()));
-            code.append(apply(binaryOp.getRightOperand()));
-            code.append("if_icmplt ").append(label).append(NL);
+                && isComparison(binaryOp.getOperation().getOpType())) {
+            code.append(generateComparisonJump(binaryOp, label));
             return code.toString();
         }
 
@@ -576,18 +677,10 @@ public class JasminGenerator {
         return code.toString();
     }
 
-    // The branch instruction that, given a comparison's two operands on the
-    // stack, jumps when the comparison holds. Returns null for non-comparison
-    // operators, which are handled as arithmetic instead.
-    private String comparisonBranch(OperationType opType) {
+    private boolean isComparison(OperationType opType) {
         return switch (opType) {
-            case LTH -> "if_icmplt";
-            case GTH -> "if_icmpgt";
-            case EQ -> "if_icmpeq";
-            case NEQ -> "if_icmpne";
-            case LTE -> "if_icmple";
-            case GTE -> "if_icmpge";
-            default -> null;
+            case LTH, GTH, EQ, NEQ, LTE, GTE -> true;
+            default -> false;
         };
     }
 
@@ -595,14 +688,14 @@ public class JasminGenerator {
     // the stack: the branch pops both and jumps when it holds, so we push 1 on
     // that path and 0 otherwise, joining at the end label. Labels are unique per
     // method (utils is reset in generateMethod).
-    private String generateComparison(String branchInstruction) {
+    private String generateComparison(BinaryOpInstruction binaryOp) {
         var code = new StringBuilder();
 
         var id = utils.nextTemp("cmp");
         var trueLabel = "true_" + id;
         var endLabel = "end_" + id;
 
-        code.append(branchInstruction).append(" ").append(trueLabel).append(NL);
+        code.append(generateComparisonJump(binaryOp, trueLabel));
         code.append("iconst_0").append(NL);
         code.append("goto ").append(endLabel).append(NL);
         code.append(trueLabel).append(":").append(NL);
@@ -612,12 +705,162 @@ public class JasminGenerator {
         return code.toString();
     }
 
+    private String generateComparisonJump(BinaryOpInstruction binaryOp, String label) {
+        var left = binaryOp.getLeftOperand();
+        var right = binaryOp.getRightOperand();
+
+        return switch (binaryOp.getOperation().getOpType()) {
+            case LTH -> generateLessThanJump(left, right, label);
+            case GTH -> generateGreaterThanJump(left, right, label);
+            case EQ -> generateEqualsJump(left, right, label);
+            case NEQ -> generateNotEqualsJump(left, right, label);
+            case LTE -> generateLessEqualJump(left, right, label);
+            case GTE -> generateGreaterEqualJump(left, right, label);
+            default -> throw new NotImplementedException(binaryOp.getOperation().getOpType());
+        };
+    }
+
+    private String generateLessThanJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("iflt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifgt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmplt ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateGreaterThanJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifgt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("iflt ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpgt ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateEqualsJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifeq ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifeq ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpeq ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateNotEqualsJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifne ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifne ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpne ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateLessEqualJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifle ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifge ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmple ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private String generateGreaterEqualJump(Element left, Element right, String label) {
+        var code = new StringBuilder();
+
+        if (isLiteralZero(right)) {
+            code.append(apply(left));
+            code.append("ifge ").append(label).append(NL);
+            return code.toString();
+        }
+
+        if (isLiteralZero(left)) {
+            code.append(apply(right));
+            code.append("ifle ").append(label).append(NL);
+            return code.toString();
+        }
+
+        code.append(apply(left));
+        code.append(apply(right));
+        code.append("if_icmpge ").append(label).append(NL);
+        return code.toString();
+    }
+
+    private boolean isLiteralZero(Element element) {
+        return element instanceof LiteralElement literal && "0".equals(literal.getLiteral());
+    }
+
     private String generateInvokeSpecial(InvokeSpecialInstruction call) {
         var code = new StringBuilder();
 
         // Load the object being constructed (`this`). A reference operand
         // loads with 'aload'
         code.append(apply(call.getCaller()));
+
+        // Load the constructor arguments left to right.
+        for (var arg : call.getArguments()) {
+            code.append(apply(arg));
+        }
 
         // The <init> belongs to the caller's class
         var className = types.getClassName(call.getCaller().getType());
