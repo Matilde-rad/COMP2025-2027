@@ -40,8 +40,14 @@ public class JmmOptimizationImpl implements JmmOptimization {
 
         if (ConfigOptions.getOptimize(semanticsResult.config())) {
             var root = semanticsResult.getRootNode();
-            ConstantFolding.apply(root);
-            BranchElimination.apply(root);
+            // keep going until nothing changes: folding can expose new constants
+            // to propagate, and propagation can expose new things to fold
+            boolean changed = true;
+            while (changed) {
+                changed = ConstantFolding.apply(root);
+                changed |= ConstantPropagation.apply(root);
+                changed |= BranchElimination.apply(root);
+            }
         }
         return semanticsResult;
     }
