@@ -119,10 +119,9 @@ public class JasminUtils {
 
 
     public String getModifier(AccessModifier accessModifier) {
-        // jmm methods are public by default, and constructors must stay public
-        // to be instantiable, so an unspecified (DEFAULT) modifier becomes public.
         return switch (accessModifier) {
-            case PUBLIC, DEFAULT -> "public ";
+            case PUBLIC -> "public ";
+            case DEFAULT -> "";
             case PRIVATE -> "private ";
             case PROTECTED -> "protected ";
         };
