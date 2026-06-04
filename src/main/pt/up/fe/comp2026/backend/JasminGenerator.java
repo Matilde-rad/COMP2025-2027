@@ -389,16 +389,21 @@ public class JasminGenerator {
                 throw new NotImplementedException("Jasmin generation for array element store: " + assign);
             }
 
-            // generate code for loading what's on the right
-            code.append(apply(assign.getRhs()));
-
-
             // Assume Operand
             var operand = (Operand) lhs;
 
-
             // get register
             var reg = currentMethod.getVarTable().get(operand.getName());
+
+            // iinc updates the local variable in place without touching the stack.
+            var iinc = tryGenerateIinc(operand, reg, assign.getRhs());
+            if (iinc.isPresent()) {
+                useRegister(reg);
+                return iinc.get();
+            }
+
+            // generate code for loading what's on the right
+            code.append(apply(assign.getRhs()));
             useRegister(reg);
 
             code.append(types.getStore(reg)).append(NL);
@@ -407,6 +412,47 @@ public class JasminGenerator {
         } finally {
             isInsideAssignment = false;
         }
+    }
+
+    private Optional<String> tryGenerateIinc(Operand dest, Descriptor destReg, Instruction rhs) {
+        if (!(destReg.getVarType() instanceof BuiltinType builtin)
+                || builtin.getKind() != BuiltinKind.INT32) return Optional.empty();
+        if (!(rhs instanceof BinaryOpInstruction binary)) return Optional.empty();
+
+        var opType = binary.getOperation().getOpType();
+        if (opType != OperationType.ADD && opType != OperationType.SUB) return Optional.empty();
+
+        var left = binary.getLeftOperand();
+        var right = binary.getRightOperand();
+        var varName = dest.getName();
+
+        if (opType == OperationType.ADD) {
+            if (left instanceof Operand lOp && lOp.getName().equals(varName)
+                    && right instanceof LiteralElement rLit) {
+                return iincInstruction(destReg, rLit.getLiteral(), 1);
+            }
+            if (right instanceof Operand rOp && rOp.getName().equals(varName)
+                    && left instanceof LiteralElement lLit) {
+                return iincInstruction(destReg, lLit.getLiteral(), 1);
+            }
+        } else {
+            // SUB is not commutative: only b = b - c qualifies, not b = c - b
+            if (left instanceof Operand lOp && lOp.getName().equals(varName)
+                    && right instanceof LiteralElement rLit) {
+                return iincInstruction(destReg, rLit.getLiteral(), -1);
+            }
+        }
+        return Optional.empty();
+    }
+
+    private Optional<String> iincInstruction(Descriptor reg, String literal, int sign) {
+        try {
+            int inc = Integer.parseInt(literal) * sign;
+            if (inc >= -128 && inc <= 127) {
+                return Optional.of("iinc " + reg.getVirtualReg() + " " + inc + NL);
+            }
+        } catch (NumberFormatException ignored) {}
+        return Optional.empty();
     }
 
     private String generateSingleOp(SingleOpInstruction singleOp) {
