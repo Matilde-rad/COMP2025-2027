@@ -129,8 +129,8 @@ This section lists a set of tasks that work as guidelines for the development. Y
 **Jasmin Generation**
 
 - [X] Array instantiation
-- [ ] Reading elements from arrays
-- [ ] Writing elements to arrays
+- [X] Reading elements from arrays
+- [X] Writing elements to arrays
 
 ## 2.2 Checklist for Extensions
 
@@ -223,5 +223,5 @@ This section lists a set of tasks that work as guidelines for the development. Y
 **Jasmin Generation**
 
 - [ ] Multidimensional array instantiation
-- [ ] Reading elements from multidimensional arrays
-- [ ] Writing elements to multidimensional arrays
+- [X] Reading elements from multidimensional arrays
+- [X] Writing elements to multidimensional arrays

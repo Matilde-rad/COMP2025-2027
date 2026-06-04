@@ -167,7 +167,10 @@ public class OllirGeneratorVisitor extends AJmmVisitor<Void, String> {
     }
 
     private String toArrayBase(String code) {
-        int arrayTypeIndex = code.lastIndexOf(".array");
+        // Strip the type suffix to leave just the operand name. The type starts at
+        // the FIRST '.array': a multidimensional operand like a.array.array.i32 must
+        // reduce to 'a', so lastIndexOf would wrongly keep the inner '.array' levels.
+        int arrayTypeIndex = code.indexOf(".array");
         if (arrayTypeIndex < 0) {
             return code;
         }

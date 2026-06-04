@@ -18,8 +18,10 @@ import org.junit.Test;
  * {@code aaload}/{@code aastore}. Writing a deep element therefore depends on the sub-array reads that
  * walk down to it, so both forms are exercised here.
  * <p>
- * Tests build OLLIR inline so they isolate the backend; one goes through the real front-end
- * ({@link #fromJmm}) on authentic instruction shapes.
+ * Tests build OLLIR inline to isolate the backend, plus one real front-end ({@link #fromJmm}) test:
+ * the front-end emits one {@code .array} per dimension (see {@code OptUtils.toOllirType}), so the full
+ * pipeline now produces correct multidimensional OLLIR rather than collapsing {@code int[][][]} to
+ * {@code int[]}.
  */
 public class MyMultiDimArrayWriteJasminTest extends MyJasminTestEnv {
 
@@ -145,6 +147,8 @@ public class MyMultiDimArrayWriteJasminTest extends MyJasminTestEnv {
 
     @Test
     public void executesMultiDimWriteFromRealFrontEnd() {
+        // Exercises the full pipeline now that toOllirType emits one '.array' per dimension, so the
+        // front-end no longer collapses int[][][] to int[].
         var res = compile(fromJmm("""
                 package test;
                 class Foo {
@@ -159,6 +163,7 @@ public class MyMultiDimArrayWriteJasminTest extends MyJasminTestEnv {
         var b = new int[]{10, 11, 12};
         var ret = res.invoke("method", int[][][].class, a, b).returnValue();
         assertEquals("front-end a[0][1][2] = 13", 13, ret[0][1][2]);
-        assertEquals("front-end a[1][2] = b", 12, ret[1][2][2]);
+        assertEquals("front-end a[1][2][0] = b[0]", 10, ret[1][2][0]);
+        assertEquals("front-end a[1][2][2] = b[2]", 12, ret[1][2][2]);
     }
 }

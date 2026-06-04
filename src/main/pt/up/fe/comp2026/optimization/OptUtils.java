@@ -59,7 +59,13 @@ public class OptUtils {
     }
 
     public String toOllirType(JmmType type) {
-        if (type instanceof JmmArrayType arrayType) return ".array" + toOllirType(arrayType.itemType());
+        // A JmmArrayType is flat: it carries the base item type plus a dimension
+        // count, so emit one '.array' per dimension. int[] -> .array.i32 and
+        // int[][][] -> .array.array.array.i32; collapsing to a single '.array'
+        // would drop dimensions and produce type-inconsistent OLLIR.
+        if (type instanceof JmmArrayType arrayType) {
+            return ".array".repeat(arrayType.dimension()) + toOllirType(arrayType.itemType());
+        }
         if (type instanceof JmmClassType classType) return "." + classType.name();
         if (type instanceof JmmPrimitiveType primitive) return "." + toPrimitiveOllirType(primitive);
         throw new RuntimeException("Unknown JmmType: " + type);

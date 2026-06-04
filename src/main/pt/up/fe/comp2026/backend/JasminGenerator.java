@@ -555,29 +555,42 @@ public class JasminGenerator {
     // arrays (int[] via iaload, boolean[] via baload); reference-element and
     // multidimensional reads are separate tasks, so fail loudly instead of guessing.
     private String arrayLoadInstruction(Type arrayType) {
-        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
-            return switch (builtin.getKind()) {
-                case INT32 -> "iaload";
-                case BOOLEAN -> "baload";
-                default -> throw new NotImplementedException(
-                        "Jasmin generation for reading from array of element type '" + builtin.getKind() + "'");
-            };
-        }
-        throw new NotImplementedException("Jasmin generation for reading from array of type: " + arrayType);
+        return arrayElementOpcode(arrayType, false);
     }
 
     // The element-store opcode for an array of the given type, mirroring
     // arrayLoadInstruction: int[] writes with iastore, boolean[] with bastore.
     private String arrayStoreInstruction(Type arrayType) {
-        if (arrayType instanceof ArrayType array && array.getElementType() instanceof BuiltinType builtin) {
+        return arrayElementOpcode(arrayType, true);
+    }
+
+    // The element load/store opcode for an array, chosen from its element type:
+    // int[] uses iaload/iastore and boolean[] uses baload/bastore, while an array
+    // whose elements are themselves references uses aaload/aastore. OLLIR keeps a
+    // multidimensional array as a single flat ArrayType (int[][] is dimensions=2,
+    // element i32), so a dimension count above one means one access still yields an
+    // array, a reference; object-element arrays are references the same way.
+    private String arrayElementOpcode(Type arrayType, boolean store) {
+        if (!(arrayType instanceof ArrayType array)) {
+            throw new NotImplementedException("Jasmin generation for array access on non-array type: " + arrayType);
+        }
+        // Indexing a multidimensional array yields a sub-array: a reference.
+        if (array.getNumDimensions() > 1) {
+            return store ? "aastore" : "aaload";
+        }
+        var element = array.getElementType();
+        if (element instanceof BuiltinType builtin) {
             return switch (builtin.getKind()) {
-                case INT32 -> "iastore";
-                case BOOLEAN -> "bastore";
-                default -> throw new NotImplementedException(
-                        "Jasmin generation for writing to array of element type '" + builtin.getKind() + "'");
+                case INT32 -> store ? "iastore" : "iaload";
+                case BOOLEAN -> store ? "bastore" : "baload";
+                // String is a reference element, loaded/stored like any object.
+                case STRING -> store ? "aastore" : "aaload";
+                case VOID -> throw new NotImplementedException(
+                        "Jasmin generation for array of element type '" + builtin.getKind() + "'");
             };
         }
-        throw new NotImplementedException("Jasmin generation for writing to array of type: " + arrayType);
+        // A single-dimension array whose element is a class reference.
+        return store ? "aastore" : "aaload";
     }
 
 
