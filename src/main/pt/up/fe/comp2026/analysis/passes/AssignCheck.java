@@ -57,6 +57,11 @@ public class AssignCheck extends AnalysisVisitor {
         var lhs = assignStmt.getChild(0);
         var rhs = assignStmt.getChild(1);
 
+        if (!VAR_REF_EXPR.check(lhs) && !ARRAY_ACCESS_EXPR.check(lhs)) {
+            addReport(newError(assignStmt, "Invalid assignment target: left-hand side must be a variable or array element."));
+            return null;
+        }
+
         try {
             var types = TypeUtils.with(table);
             var lhsType = types.getExprType(lhs);
