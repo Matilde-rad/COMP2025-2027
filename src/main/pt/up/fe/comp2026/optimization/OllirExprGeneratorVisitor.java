@@ -48,6 +48,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(PARENTHESIS_EXPR, this::visitParenthesis);
         addVisit(NEW_OBJECT_EXPR, this::visitNewObjectExpr);
         addVisit(NEW_INT_ARRAY_EXPR, this::visitNewIntArrayExpr);
+        addVisit(NEW_INT_ARRAY_INITIALIZER_EXPR, this::visitNewIntArrayInitializerExpr);
         addVisit(ARRAY_ACCESS_EXPR, this::visitArrayAccessExpr);
         addVisit(LENGTH_EXPR, this::visitLengthExpr);
         addVisit(CALL_EXPR, this::visitCallExpr);
@@ -360,6 +361,34 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         computation.append(temp).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
                 .append("new(array, ").append(sizes).append(")")
                 .append(ollirType).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitNewIntArrayInitializerExpr(JmmNode node, Void unused) {
+        // new int[]{e0, e1, ...} lowers to a sized allocation of the literal length followed by
+        // one array store per element: allocate, then fill index 0, 1, ... in source order.
+        var elements = node.getChild(0).getChildren();
+
+        JmmType arrayType = types.getExprType(node);
+        String arrayOllirType = ollirTypes.toOllirType(arrayType);
+        // Element type is the array type with one dimension peeled off (.array.i32 -> .i32).
+        String elemOllirType = arrayOllirType.replaceFirst("\\.array", "");
+        String temp = ollirTypes.nextTemp() + arrayOllirType;
+        String arrayBase = toArrayBase(temp);
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(temp).append(SPACE).append(ASSIGN).append(arrayOllirType).append(SPACE)
+                .append("new(array, ").append(elements.size()).append(".i32)")
+                .append(arrayOllirType).append(END_STMT);
+
+        for (int i = 0; i < elements.size(); i++) {
+            var elementExpr = visit(elements.get(i));
+            computation.append(elementExpr.getComputation());
+            computation.append(arrayBase).append("[").append(i).append(".i32]").append(elemOllirType)
+                    .append(SPACE).append(ASSIGN).append(elemOllirType).append(SPACE)
+                    .append(elementExpr.getCode()).append(END_STMT);
+        }
 
         return new OllirExprResult(temp, computation);
     }
