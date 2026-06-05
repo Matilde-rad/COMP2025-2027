@@ -6,10 +6,10 @@ For the last delivery (CP3), complete the following sections.
 
 The sum of the participations should be 100%, for a group of four elements with balanced participation, this corresponds to 25% participation each.
 
-[Student 1] - [percentage]% 
-[Student 2] - [percentage]% 
-[Student 3] - [percentage]% 
-[Student 4] - [percentage]% 
+[Felipe Bueno de Moraes Araujo Ramos] - [30]% 
+[Matilde Ribeiro Antunes Duarte] - [30]% 
+[Sérgio Miguel Cardoso Almeida] - [10]% 
+[Tomás Silva Sousa] - [30]% 
 
 ## Declaration of AI Tools Used
 
@@ -19,12 +19,13 @@ Finally, check the box regarding responsibility for the work.
 
 AI tools/services used in this work:
 
-[] No AI tools were used.
-[] The following tools were used:
- - [Name]: [specific use]
- - [Name]: [specific use]
+[ ] No AI tools were used.
+[x] The following tools were used:
+ - [Claude]: [Generated code comments and documentation to improve code readability and maintainability throughout the codebase; Used as a research tool to explore different approaches and techniques for solving implementation challenges and helping navigate through and explaining OLLIR's and JASMIN's documentation; Helped identify and troubleshoot issues during development, particularly with OLLIR and JASMIN generation; Helped, based on the guides of each checkpoint, generate issues to guide our development]
+ - [ChatGPT]: [The same use as Claude]
+ - [VSCode Copilot]: [Helped generate commit messages]
 
-[] All content has been reviewed, understood, validated, and we assume full responsibility for the work in this repository.
+[x] All content has been reviewed, understood, validated, and we assume full responsibility for the work in this repository.
 
 
 # Repository Structure
