@@ -39,7 +39,16 @@ public class JmmOptimizationImpl implements JmmOptimization {
     public JmmSemanticsResult transformAst(JmmSemanticsResult semanticsResult) {
 
         if (ConfigOptions.getOptimize(semanticsResult.config())) {
-            BranchElimination.apply(semanticsResult.getRootNode());
+            var root = semanticsResult.getRootNode();
+            // keep going until nothing changes: folding can expose new constants
+            // to propagate, and propagation can expose new things to fold
+            boolean changed = true;
+            while (changed) {
+                changed = ConstantFolding.apply(root);
+                changed |= ConstantPropagation.apply(root);
+                changed |= BranchElimination.apply(root);
+                changed |= DeadCodeElimination.apply(root);
+            }
         }
         return semanticsResult;
     }

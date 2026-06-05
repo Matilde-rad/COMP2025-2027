@@ -4,6 +4,7 @@ import pt.up.fe.comp.jmm.analysis.table.MethodSymbol;
 import pt.up.fe.comp.jmm.analysis.table.Symbol;
 import pt.up.fe.comp.jmm.analysis.table.Visibility;
 import pt.up.fe.comp.jmm.analysis.table.reflection.Importer;
+import pt.up.fe.comp.jmm.analysis.table.type.impls.JmmPrimitiveType;
 import pt.up.fe.comp.jmm.ast.JmmNode;
 import pt.up.fe.comp.jmm.report.Report;
 import pt.up.fe.comp.jmm.report.Stage;
@@ -116,10 +117,22 @@ public class JmmSymbolTableBuilder {
         declaredClasses.put(className, fullyQualifiedName);
 
 
-        var fields = classDecl.getChildren(CLASS_MEMBER).stream()
-                .flatMap(cm -> cm.getChildren(FIELD_DECL).stream())
-                .map(fieldDecl -> new Symbol(TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName), fieldDecl.get(JmmAttributes.FIELD_DECL.NAME)))
-                .toList();
+        var fields = new ArrayList<Symbol>();
+        var fieldNames = new HashSet<String>();
+        for (var cm : classDecl.getChildren(CLASS_MEMBER)) {
+            for (var fieldDecl : cm.getChildren(FIELD_DECL)) {
+                var type = TypeUtils.convertType(fieldDecl.getObject("typeNode", JmmNode.class), imports, fullyQualifiedName);
+                var name = fieldDecl.get(JmmAttributes.FIELD_DECL.NAME);
+                if (type.equals(JmmPrimitiveType.VOID)) {
+                    reports.add(newError(fieldDecl, "Field '" + name + "' cannot have type void."));
+                }
+                if (!fieldNames.add(name)) {
+                    reports.add(newError(fieldDecl, "Duplicate field '" + name + "'."));
+                } else {
+                    fields.add(new Symbol(type, name));
+                }
+            }
+        }
 
         var methods = buildMethods(classDecl);
 
@@ -129,12 +142,21 @@ public class JmmSymbolTableBuilder {
     }
 
     private List<MethodSymbol> buildMethods(JmmNode classDecl) {
-
-        return classDecl.getChildren(CLASS_MEMBER).stream()
-                .flatMap(cm -> cm.getChildren(METHOD_DECL).stream())
-                .map(this::buildMethod)
-                .toList();
-
+        var methods = new ArrayList<MethodSymbol>();
+        var seenSignatures = new HashSet<String>();
+        for (var cm : classDecl.getChildren(CLASS_MEMBER)) {
+            for (var methodDecl : cm.getChildren(METHOD_DECL)) {
+                var method = buildMethod(methodDecl);
+                var sig = method.name() + method.parameters().stream()
+                        .map(p -> p.type().toString()).toList().toString();
+                if (!seenSignatures.add(sig)) {
+                    reports.add(newError(methodDecl, "Duplicate method '" + method.name() + "' with the same parameter types."));
+                } else {
+                    methods.add(method);
+                }
+            }
+        }
+        return methods;
     }
 
     private MethodSymbol buildMethod(JmmNode method) {
@@ -153,11 +175,17 @@ public class JmmSymbolTableBuilder {
 
         var seen = new HashSet<String>();
         for (var param : params) {
+            if (param.type().equals(JmmPrimitiveType.VOID)) {
+                reports.add(newError(method, "Parameter '" + param.name() + "' in method '" + methodName + "' cannot have type void."));
+            }
             if (!seen.add(param.name())) {
                 reports.add(newError(method, "Duplicate parameter name '" + param.name() + "' in method '" + methodName + "'"));
             }
         }
         for (var local : locals) {
+            if (local.type().equals(JmmPrimitiveType.VOID)) {
+                reports.add(newError(method, "Local variable '" + local.name() + "' in method '" + methodName + "' cannot have type void."));
+            }
             if (!seen.add(local.name())) {
                 reports.add(newError(method, "Duplicate local variable name '" + local.name() + "' in method '" + methodName + "'"));
             }

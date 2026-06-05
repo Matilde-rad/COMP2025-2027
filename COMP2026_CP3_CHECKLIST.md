@@ -92,18 +92,18 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 - [X] Class structure iss-1 #36 at gitlab
   - Including the `<init>` constructor
-- [ ] Method structure
-- [ ] Calculate `.limit locals` and `.limit stack`
+- [X] Method structure
+- [X] Calculate `.limit locals` and `.limit stack` iss-3 #38 at gitlab
 
 ### 2.1.2 Statements
 
 **Jasmin Generation**
 
-- [ ] Conditional instructions
-- [ ] While Loops
-- [ ] Return statements
-- [ ] When appropriate, replace load and store instructions (e.g., `iload x`) with lower cost alternatives (e.g., `iload_x`, `istore_x`, `astore_x`, `aload_x`)
-- [ ] When appropriate, replace branch statements that use two values (e.g., `if_icmplt`) with branch statements that compare against zero (e.g., `iflt`, `ifne`)
+- [x] Conditional instructions
+- [x] While Loops
+- [x] Return statements
+- [x] When appropriate, replace load and store instructions (e.g., `iload x`) with lower cost alternatives (e.g., `iload_x`, `istore_x`, `astore_x`, `aload_x`)
+- [x] When appropriate, replace branch statements that use two values (e.g., `if_icmplt`) with branch statements that compare against zero (e.g., `iflt`, `ifne`)
 
 ### 2.1.3 Entities and Operations
 
@@ -120,17 +120,17 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Invocation of static methods
-- [ ] Invocation of instance methods
-- [ ] Invocation of new methods (without arguments)
+- [X] Invocation of static methods
+- [X] Invocation of instance methods
+- [X] Invocation of new methods (without arguments)
 
 ### 2.1.5 Arrays
 
 **Jasmin Generation**
 
-- [ ] Array instantiation
-- [ ] Reading elements from arrays
-- [ ] Writing elements to arrays
+- [X] Array instantiation
+- [X] Reading elements from arrays
+- [X] Writing elements to arrays
 
 ## 2.2 Checklist for Extensions
 
@@ -216,12 +216,12 @@ This section lists a set of tasks that work as guidelines for the development. Y
 
 **Jasmin Generation**
 
-- [ ] Correctly generate Jasmin code corresponding to array initializers
+- [X] Correctly generate Jasmin code corresponding to array initializers
 
 **Multidimensional Arrays**
 
 **Jasmin Generation**
 
-- [ ] Multidimensional array instantiation
-- [ ] Reading elements from multidimensional arrays
-- [ ] Writing elements to multidimensional arrays
+- [X] Multidimensional array instantiation
+- [X] Reading elements from multidimensional arrays
+- [X] Writing elements to multidimensional arrays

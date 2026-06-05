@@ -14,6 +14,7 @@ import pt.up.fe.comp2026.analysis.passes.CallCheck;
 import pt.up.fe.comp2026.analysis.passes.ConditionCheck;
 import pt.up.fe.comp2026.analysis.passes.ForCheck;
 import pt.up.fe.comp2026.analysis.passes.ReturnCheck;
+import pt.up.fe.comp2026.analysis.passes.StaticCheck;
 import pt.up.fe.comp2026.analysis.passes.UndeclaredVariable;
 import pt.up.fe.comp2026.symboltable.JmmSymbolTableBuilder;
 
@@ -40,7 +41,8 @@ public class JmmAnalysisImpl implements JmmAnalysis {
                 new ForCheck(),
                 new CallCheck(),
                 new AssignCheck(),
-                new ArrayCheck()
+                new ArrayCheck(),
+                new StaticCheck()
         );
     }
 

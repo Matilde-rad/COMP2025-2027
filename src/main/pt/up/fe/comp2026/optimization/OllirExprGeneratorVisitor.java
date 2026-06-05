@@ -48,6 +48,7 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
         addVisit(PARENTHESIS_EXPR, this::visitParenthesis);
         addVisit(NEW_OBJECT_EXPR, this::visitNewObjectExpr);
         addVisit(NEW_INT_ARRAY_EXPR, this::visitNewIntArrayExpr);
+        addVisit(NEW_INT_ARRAY_INITIALIZER_EXPR, this::visitNewIntArrayInitializerExpr);
         addVisit(ARRAY_ACCESS_EXPR, this::visitArrayAccessExpr);
         addVisit(LENGTH_EXPR, this::visitLengthExpr);
         addVisit(CALL_EXPR, this::visitCallExpr);
@@ -333,22 +334,61 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private OllirExprResult visitNewIntArrayExpr(JmmNode node, Void unused) {
-        var sizeDim = node.getChildren().stream()
+        // One sized dimension per allocated level, in source order (outermost first):
+        // new int[a][b] carries both sizes so multidimensional allocation keeps them all.
+        var sizeExprs = node.getChildren().stream()
                 .filter(SIZED_DIMENSION::check)
-                .findFirst()
-                .orElseThrow(() -> new RuntimeException("Expected at least one sized dimension in new int array."));
-
-        var sizeExpr = visit(sizeDim.getChild(0));
+                .map(dim -> visit(dim.getChild(0)))
+                .toList();
+        if (sizeExprs.isEmpty()) {
+            throw new RuntimeException("Expected at least one sized dimension in new int array.");
+        }
 
         JmmType arrayType = types.getExprType(node);
         String ollirType = ollirTypes.toOllirType(arrayType);
         String temp = ollirTypes.nextTemp() + ollirType;
 
         StringBuilder computation = new StringBuilder();
-        computation.append(sizeExpr.getComputation());
+        StringBuilder sizes = new StringBuilder();
+        for (int i = 0; i < sizeExprs.size(); i++) {
+            computation.append(sizeExprs.get(i).getComputation());
+            if (i > 0) {
+                sizes.append(", ");
+            }
+            sizes.append(sizeExprs.get(i).getCode());
+        }
+
         computation.append(temp).append(SPACE).append(ASSIGN).append(ollirType).append(SPACE)
-                .append("new(array, ").append(sizeExpr.getCode()).append(")")
+                .append("new(array, ").append(sizes).append(")")
                 .append(ollirType).append(END_STMT);
+
+        return new OllirExprResult(temp, computation);
+    }
+
+    private OllirExprResult visitNewIntArrayInitializerExpr(JmmNode node, Void unused) {
+        // new int[]{e0, e1, ...} lowers to a sized allocation of the literal length followed by
+        // one array store per element: allocate, then fill index 0, 1, ... in source order.
+        var elements = node.getChild(0).getChildren();
+
+        JmmType arrayType = types.getExprType(node);
+        String arrayOllirType = ollirTypes.toOllirType(arrayType);
+        // Element type is the array type with one dimension peeled off (.array.i32 -> .i32).
+        String elemOllirType = arrayOllirType.replaceFirst("\\.array", "");
+        String temp = ollirTypes.nextTemp() + arrayOllirType;
+        String arrayBase = toArrayBase(temp);
+
+        StringBuilder computation = new StringBuilder();
+        computation.append(temp).append(SPACE).append(ASSIGN).append(arrayOllirType).append(SPACE)
+                .append("new(array, ").append(elements.size()).append(".i32)")
+                .append(arrayOllirType).append(END_STMT);
+
+        for (int i = 0; i < elements.size(); i++) {
+            var elementExpr = visit(elements.get(i));
+            computation.append(elementExpr.getComputation());
+            computation.append(arrayBase).append("[").append(i).append(".i32]").append(elemOllirType)
+                    .append(SPACE).append(ASSIGN).append(elemOllirType).append(SPACE)
+                    .append(elementExpr.getCode()).append(END_STMT);
+        }
 
         return new OllirExprResult(temp, computation);
     }
@@ -404,9 +444,14 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(", \"").append(methodName).append("\"");
 
         for (int i = 1; i < node.getNumChildren(); i++) {
-            var argExpr = visit(node.getChild(i));
+            var argNode = node.getChild(i);
+            var argExpr = visit(argNode);
             computation.append(argExpr.getComputation());
-            invokeCode.append(", ").append(argExpr.getCode());
+            String argCode = argExpr.getCode();
+            if (!isStaticCall && isThisArgument(argNode) && !receiverIsCurrentClass(callerNode)) {
+                argCode = widenThisToSuperclass(argCode, computation);
+            }
+            invokeCode.append(", ").append(argCode);
         }
 
         JmmType retType = types.getExprType(node);
@@ -423,6 +468,29 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
                 .append(invokeCode).append(END_STMT);
 
         return new OllirExprResult(temp, computation);
+    }
+ private boolean isThisArgument(JmmNode node) {
+        if (PARENTHESIS_EXPR.check(node)) {
+            return isThisArgument(node.getChild(0));
+        }
+        return THIS_EXPR.check(node);
+    }
+
+    private boolean receiverIsCurrentClass(JmmNode callerNode) {
+        JmmType receiverType = types.getExprType(callerNode);
+        return ollirTypes.toOllirType(receiverType).equals("." + table.getClassName());
+    }
+
+    private String widenThisToSuperclass(String thisCode, StringBuilder computation) {
+        String superName = table.getSuper();
+        if (superName == null || superName.isBlank()) {
+            superName = "Object";
+        }
+        String superType = "." + superName;
+        String coerced = ollirTypes.nextTemp() + superType;
+        computation.append(coerced).append(SPACE).append(ASSIGN).append(superType).append(SPACE)
+                .append(thisCode).append(END_STMT);
+        return coerced;
     }
 
     private OllirExprResult visitImplicitCallExpr(JmmNode node, Void unused) {
@@ -492,7 +560,10 @@ public class OllirExprGeneratorVisitor extends AJmmVisitor<Void, OllirExprResult
     }
 
     private String toArrayBase(String code) {
-        int arrayTypeIndex = code.lastIndexOf(".array");
+        // Strip the type suffix to leave just the operand name. The type starts at
+        // the FIRST '.array': a multidimensional operand like a.array.array.i32 must
+        // reduce to 'a', so lastIndexOf would wrongly keep the inner '.array' levels.
+        int arrayTypeIndex = code.indexOf(".array");
         if (arrayTypeIndex < 0) {
             return code;
         }

@@ -24,8 +24,16 @@ public class JasminUtils {
         // Build imports table
         fullClassnames = new HashMap<>();
 
-        // Predefined classnames
-        fullClassnames.put("this", ollirResult.getOllirClass().getClassName());
+        // The current class resolves to its fully-qualified internal name,
+        // both under the OLLIR keyword 'this' and under its own simple name.
+        // Without the simple-name entry, a method that refers to its own class
+        // (a parameter, return, or field of that type) would emit an unqualified
+        // descriptor like LFoo; instead of Lpkg/Foo;, and the class would fail to load.
+        var thisClass = ollirResult.getOllirClass();
+        var thisClassName = thisClass.getClassFullyQualifiedName().replace('.', '/');
+        fullClassnames.put("this", thisClassName);
+        fullClassnames.put(thisClass.getClassName(), thisClassName);
+
         // This will be get caught as STRING OLLIR element type.
         // And classes cannot be named String, since it is an OLLIR reserved keyword
         //imports.put("String", "java/lang/String");
@@ -59,10 +67,20 @@ public class JasminUtils {
         if (type instanceof BuiltinType builtinType) {
             return switch (builtinType.getKind()) {
                 case INT32 -> "I";
+                case BOOLEAN -> "Z";
                 case VOID -> "V";
-                default ->
-                        throw new RuntimeException("Not implemented for element type '" + builtinType.getKind() + "'");
+                case STRING -> "Ljava/lang/String;";
             };
+        }
+
+        // [I, [[Ljava/lang/String;, ... : one '[' per dimension, then the element
+        if (type instanceof ArrayType arrayType) {
+            return "[".repeat(arrayType.getNumDimensions()) + getTypeDescriptor(arrayType.getElementType());
+        }
+
+        // a class reference: L<full/name>;
+        if (type instanceof ClassType classType) {
+            return "L" + getFullClassName(classType.getName()) + ";";
         }
 
         throw new RuntimeException("Not implemented for element type '" + type + "'");
@@ -101,21 +119,34 @@ public class JasminUtils {
 
 
     public String getModifier(AccessModifier accessModifier) {
-        return accessModifier.name().toLowerCase() + " ";
+        return switch (accessModifier) {
+            case PUBLIC -> "public ";
+            case DEFAULT -> "";
+            case PRIVATE -> "private ";
+            case PROTECTED -> "protected ";
+        };
     }
 
     public String getLoad(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
 
-        return prefix + "load " + value;
+        return getLoadStoreInstruction(prefix, "load", value);
     }
 
     public String getStore(Descriptor reg) {
         var prefix = getTypePrefix(reg.getVarType());
         var value = reg.getVirtualReg();
 
-        return prefix + "store " + value;
+        return getLoadStoreInstruction(prefix, "store", value);
+    }
+
+    private String getLoadStoreInstruction(String prefix, String op, int value) {
+        if (0 <= value && value <= 3) {
+            return prefix + op + "_" + value;
+        }
+
+        return prefix + op + " " + value;
     }
 
 

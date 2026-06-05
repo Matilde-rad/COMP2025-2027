@@ -34,10 +34,30 @@ public class CallCheck extends AnalysisVisitor {
         addVisit(IMPLICIT_CALL_EXPR, this::visitImplicitCallExpr);
     }
 
-    // Tracks the current method so we can resolve local variable types later
+    // Tracks the current method and checks override return type consistency
     private Void visitMethodDecl(JmmNode method, SymbolTable table) {
         var signature = TypeUtils.with(table).getMethodDeclSignature(method);
         currentMethod = table.getMethod(signature).orElseThrow();
+
+        var superFQN = jmmTable.getSuperFullyQualifiedName();
+        if (superFQN != null) {
+            var superTable = jmmTable.getImportedSymbolTable(superFQN);
+            if (superTable.isPresent()) {
+                var superMethods = superTable.get().getMethods(currentMethod.name());
+                for (var superMethod : superMethods) {
+                    if (superMethod.parameters().size() == currentMethod.parameters().size()) {
+                        if (!currentMethod.returnType().equals(superMethod.returnType())) {
+                            addReport(newError(method, "Method '" + currentMethod.name()
+                                    + "' overrides inherited method but return type '"
+                                    + currentMethod.returnType() + "' does not match inherited return type '"
+                                    + superMethod.returnType() + "'."));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
         return null;
     }
 
@@ -82,7 +102,11 @@ public class CallCheck extends AnalysisVisitor {
         var args = callExpr.getChildren().subList(1, callExpr.getChildren().size());
 
         JmmType callerType = resolveExprType(caller, table);
-        if (callerType == null || !(callerType instanceof JmmClassType classType)) return null;
+        if (callerType == null) return null;
+        if (!(callerType instanceof JmmClassType classType)) {
+            addReport(newError(callExpr, "Cannot call method '" + methodName + "' on a non-class type '" + callerType + "'."));
+            return null;
+        }
 
         var fqn = classType.fullyQualifiedName();
         if (fqn.equals(jmmTable.getFullyQualifiedName())) {

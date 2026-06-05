@@ -37,7 +37,12 @@ public class GraphColoring {
                 }
             }
             if (candidate == null) {
-                return Optional.empty();   // uncolorable for this k
+                // No low-degree node does not prove the graph is uncolorable:
+                // some k-colorable graphs still need one "optimistic" removal
+                // before simplification resumes.
+                // Pick a node anyway and defer the real feasibility check to
+                // the coloring phase below.
+                candidate = pickSpillCandidate(work);
             }
             stack.push(candidate);
             work.remove(candidate);
@@ -60,6 +65,9 @@ public class GraphColoring {
 
             int slot = firstSlot;
             while (usedByNeighbors.contains(slot)) slot++;
+            if (slot >= firstSlot + k) {
+                return Optional.empty();
+            }
             coloring.put(name, slot);
         }
 
@@ -84,6 +92,21 @@ public class GraphColoring {
             }
             k++;
         }
+    }
+
+    private static String pickSpillCandidate(Map<String, Set<String>> work) {
+        String candidate = null;
+        int highestDegree = -1;
+
+        for (var entry : work.entrySet()) {
+            int degree = entry.getValue().size();
+            if (degree > highestDegree) {
+                candidate = entry.getKey();
+                highestDegree = degree;
+            }
+        }
+
+        return candidate;
     }
 
     private GraphColoring() { }
