@@ -6,10 +6,24 @@ For the last delivery (CP3), complete the following sections.
 
 The sum of the participations should be 100%, for a group of four elements with balanced participation, this corresponds to 25% participation each.
 
-[Felipe Bueno de Moraes Araujo Ramos] - [30]% 
-[Matilde Ribeiro Antunes Duarte] - [30]% 
-[Sérgio Miguel Cardoso Almeida] - [10]% 
-[Tomás Silva Sousa] - [30]% 
+- [Felipe Bueno de Moraes Araujo Ramos, 202303505] - [30]% 
+- [Matilde Ribeiro Antunes Duarte, 202308996] - [30]% 
+- [Sérgio Miguel Cardoso Almeida, 202305946] - [10]% 
+- [Tomás Silva Sousa, 202303524] - [30]%
+
+## Self-evaluation
+
+This is our proposed evaluation, based on the work developed by the group and by each member, individually:
+
+- Group evaluation: 19,5
+- Felipe Ramos - 19,5
+- Matilde Duarte - 19,5
+- Sérgio Almeida - 12
+- Tomás Sousa - 19,5
+
+## Developed extensions
+
+Regarding extensions, in this last checkpoint we worked on the extensions that were missing in the two past checkpoints, and we now think we covered every proposed core feature and extension.
 
 ## Declaration of AI Tools Used
 
